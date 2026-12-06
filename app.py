@@ -406,24 +406,24 @@ div[data-testid="stSegmentedControl"] [data-baseweb="button-group"],
     background: {f['bg']} !important;
     background-color: {f['bg']} !important;
 }}
-.st-key-mw_nav [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-mw_nav [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-mw_main [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-mw_main [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-mw_hub [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-mw_hub [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-mw_map [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-mw_map [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-dc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-dc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-cc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-cc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-.st-key-mw_look_bar [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-.st-key-mw_look_bar [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-div[data-testid="stSegmentedControl"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-div[data-testid="stSegmentedControl"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) *,
-div[data-testid="stButtonGroup"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]),
-div[data-testid="stButtonGroup"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]) * {{
+.st-key-mw_nav [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-mw_nav [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-mw_main [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-mw_main [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-mw_hub [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-mw_hub [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-mw_map [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-mw_map [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-dc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-dc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-cc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-cc_view [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+.st-key-mw_look_bar [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+.st-key-mw_look_bar [data-baseweb="button-group"] > button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+div[data-testid="stSegmentedControl"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+div[data-testid="stSegmentedControl"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) *,
+div[data-testid="stButtonGroup"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]),
+div[data-testid="stButtonGroup"] button:not([data-testid="stBaseButton-segmented_controlActive"]):not([kind="segmented_controlActive"]):not([aria-checked="true"]):not([aria-pressed="true"]):not([data-selected]) * {{
     background: {f['bg']} !important;
     background-color: {f['bg']} !important;
     color: {f['head']} !important;
@@ -1152,6 +1152,12 @@ def _look_css(name: str) -> str:
     if not f:
         return ""
     serif = "'Libre Baskerville', Georgia, 'Times New Roman', serif"
+    if name == "Fortune":
+        menu_idle_bg, menu_idle_fg, menu_idle_bd = "#F6F1E7", "#5C3A1A", "#C6A15B"
+        menu_on_bg, menu_on_fg, menu_on_bd = "#C6A15B", "#1C1915", "#6E5220"
+    else:
+        menu_idle_bg, menu_idle_fg, menu_idle_bd = "#121C30", "#E4C77B", "#8A9196"
+        menu_on_bg, menu_on_fg, menu_on_bd = "#C6A15B", "#0C1424", "#E4C77B"
     return f"""
 @import url('https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap');
 html, body, .stApp {{
@@ -1239,35 +1245,64 @@ div[data-testid="stButton"] button[data-testid="stBaseButton-primary"]:hover {{
     background-color: {f['primary']} !important;
     color: {f['onprim']} !important;
 }}
-div[data-testid="stSegmentedControl"] button,
-.st-key-mw_nav [data-baseweb='button-group'] > button,
-.st-key-mw_nav [data-baseweb='button-group'] > * button {{
-    background-color: {f['pill']} !important;
-    border: 1px solid {f['line']} !important;
-    border-radius: {f['radius']} !important;
-    color: {f['onpill']} !important;
+html body .stApp [data-testid="stButtonGroup"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]),
+html body .stApp [data-testid="stSegmentedControl"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]),
+html body .stApp [data-baseweb="button-group"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]) {{
+    background: {menu_idle_bg} !important;
+    background-color: {menu_idle_bg} !important;
+    color: {menu_idle_fg} !important;
+    -webkit-text-fill-color: {menu_idle_fg} !important;
+    border: 1px solid {menu_idle_bd} !important;
     box-shadow: none !important;
-    font-family: {serif} !important;
+    font-weight: 500 !important;
 }}
-div[data-testid="stSegmentedControl"] button *,
-.st-key-mw_nav [data-baseweb='button-group'] > button *,
-.st-key-mw_nav [data-baseweb='button-group'] > * button * {{
-    color: {f['onpill']} !important;
+html body .stApp [data-testid="stButtonGroup"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]) *,
+html body .stApp [data-testid="stSegmentedControl"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]) *,
+html body .stApp [data-baseweb="button-group"] button:not([data-selected]):not([aria-checked="true"]):not([aria-pressed="true"]):not([kind="segmented_controlActive"]):not([data-testid="stBaseButton-segmented_controlActive"]) * {{
+    background: transparent !important;
+    background-color: transparent !important;
+    color: {menu_idle_fg} !important;
+    -webkit-text-fill-color: {menu_idle_fg} !important;
 }}
-div[data-testid="stSegmentedControl"] button[data-testid="stBaseButton-segmented_controlActive"],
-.st-key-mw_nav [data-baseweb='button-group'] > button[data-testid='stBaseButton-segmented_controlActive'],
-.st-key-mw_nav [data-baseweb='button-group'] > * button[data-testid='stBaseButton-segmented_controlActive'],
-.st-key-mw_nav [data-baseweb='button-group'] > button[aria-checked='true'],
-.st-key-mw_nav [data-baseweb='button-group'] > button[aria-pressed='true'] {{
-    background-color: {f['activebg']} !important;
-    border-color: {f['active']} !important;
-    color: {f['onactive']} !important;
+html body .stApp [data-testid="stButtonGroup"] button[data-selected],
+html body .stApp [data-testid="stButtonGroup"] button[aria-checked="true"],
+html body .stApp [data-testid="stButtonGroup"] button[aria-pressed="true"],
+html body .stApp [data-testid="stButtonGroup"] button[kind="segmented_controlActive"],
+html body .stApp [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"],
+html body .stApp [data-testid="stSegmentedControl"] button[data-selected],
+html body .stApp [data-testid="stSegmentedControl"] button[aria-checked="true"],
+html body .stApp [data-testid="stSegmentedControl"] button[kind="segmented_controlActive"],
+html body .stApp [data-testid="stSegmentedControl"] button[data-testid="stBaseButton-segmented_controlActive"],
+html body .stApp [data-baseweb="button-group"] button[data-selected],
+html body .stApp [data-baseweb="button-group"] button[aria-checked="true"],
+html body .stApp [data-baseweb="button-group"] button[kind="segmented_controlActive"],
+html body .stApp [data-baseweb="button-group"] button[data-testid="stBaseButton-segmented_controlActive"] {{
+    background: {menu_on_bg} !important;
+    background-color: {menu_on_bg} !important;
+    color: {menu_on_fg} !important;
+    -webkit-text-fill-color: {menu_on_fg} !important;
+    border: 1px solid {menu_on_bd} !important;
     box-shadow: none !important;
+    font-weight: 800 !important;
 }}
-div[data-testid="stSegmentedControl"] button[data-testid="stBaseButton-segmented_controlActive"] *,
-.st-key-mw_nav [data-baseweb='button-group'] > button[data-testid='stBaseButton-segmented_controlActive'] *,
-.st-key-mw_nav [data-baseweb='button-group'] > * button[data-testid='stBaseButton-segmented_controlActive'] * {{
-    color: {f['onactive']} !important;
+html body .stApp [data-testid="stButtonGroup"] button[data-selected] *,
+html body .stApp [data-testid="stButtonGroup"] button[aria-checked="true"] *,
+html body .stApp [data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+html body .stApp [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] *,
+html body .stApp [data-testid="stButtonGroup"] button[data-testid="stBaseButton-segmented_controlActive"] *,
+html body .stApp [data-testid="stSegmentedControl"] button[data-selected] *,
+html body .stApp [data-testid="stSegmentedControl"] button[aria-checked="true"] *,
+html body .stApp [data-testid="stSegmentedControl"] button[kind="segmented_controlActive"] *,
+html body .stApp [data-testid="stSegmentedControl"] button[data-testid="stBaseButton-segmented_controlActive"] *,
+html body .stApp [data-baseweb="button-group"] button[data-selected] *,
+html body .stApp [data-baseweb="button-group"] button[aria-checked="true"] *,
+html body .stApp [data-baseweb="button-group"] button[kind="segmented_controlActive"] *,
+html body .stApp [data-baseweb="button-group"] button[data-testid="stBaseButton-segmented_controlActive"] * {{
+    background: transparent !important;
+    background-color: transparent !important;
+    color: {menu_on_fg} !important;
+    -webkit-text-fill-color: {menu_on_fg} !important;
+    font-weight: 800 !important;
 }}
 div[data-testid="stExpander"],
 div[data-testid="stVerticalBlockBorderWrapper"],
@@ -1836,6 +1871,7 @@ def _menu_category_css() -> str:
         act = (
             f"{base} button[data-testid='stBaseButton-segmented_controlActive'],"
             f"{base} button[kind='segmented_controlActive'],"
+            f"{base} button[data-selected],"
             f"{base} button[aria-checked='true'],"
             f"{base} button[aria-selected='true'],"
             f"{base} button[aria-pressed='true']"
@@ -1843,6 +1879,8 @@ def _menu_category_css() -> str:
         idle = (
             f"{base} button:not([data-testid='stBaseButton-segmented_controlActive'])"
             f":not([kind='segmented_controlActive'])"
+            f":not([aria-checked='true']):not([aria-pressed='true'])"
+            f":not([aria-selected='true']):not([data-selected])"
         )
         if fortune_menu:
             rules.append(
@@ -1882,7 +1920,7 @@ def _menu_category_css() -> str:
                 act_bg, act_fg, act_bd = "#C6A15B", "#0C1424", "#A68534"
             else:
                 idle_bg, idle_fg, idle_bd = "rgba(255,255,255,0.05)", "#B8C6DC", "rgba(255,255,255,0.18)"
-                act_bg, act_fg, act_bd = "rgba(103,232,249,0.30)", "#EAF2FF", "#67E8F9"
+                act_bg, act_fg, act_bd = "rgba(103,232,249,0.45)", "#F7FEFF", "#67E8F9"
             rules.append(
                 f"{idle}{{background:{idle_bg} !important;background-color:{idle_bg} !important;"
                 f"color:{idle_fg} !important;border:1px solid {idle_bd} !important;}}"
@@ -2017,7 +2055,7 @@ def _menu_category_css() -> str:
         act_bg, act_fg, act_bd = "#C6A15B", "#0C1424", "#A68534"
     else:
         idle_bg, idle_fg, idle_bd = "rgba(255,255,255,0.05)", "#B8C6DC", "rgba(255,255,255,0.18)"
-        act_bg, act_fg, act_bd = "rgba(103,232,249,0.30)", "#EAF2FF", "#67E8F9"
+        act_bg, act_fg, act_bd = "rgba(103,232,249,0.45)", "#F7FEFF", "#67E8F9"
     # Every pill bar, including the look switch and bars that are not in the menu map.
     # Streamlit 1.55 uses stButtonGroup; newer builds use stSegmentedControl.
     for scope in (
@@ -2029,11 +2067,13 @@ def _menu_category_css() -> str:
         idle = (
             f"{scope} button:not([kind='segmented_controlActive'])"
             f":not([data-testid='stBaseButton-segmented_controlActive'])"
-            f":not([aria-selected='true'])"
+            f":not([aria-selected='true']):not([aria-checked='true'])"
+            f":not([aria-pressed='true']):not([data-selected])"
         )
         act = (
             f"{scope} button[kind='segmented_controlActive'],"
             f"{scope} button[data-testid='stBaseButton-segmented_controlActive'],"
+            f"{scope} button[data-selected],"
             f"{scope} button[aria-checked='true'],"
             f"{scope} button[aria-pressed='true'],"
             f"{scope} button[aria-selected='true'],"
@@ -14213,6 +14253,61 @@ _embed_html(
       el.style.removeProperty(p);
     });
   }
+  function menuOn(b) {
+    var kind = b.getAttribute("kind") || "";
+    var tid = b.getAttribute("data-testid") || "";
+    return b.hasAttribute("data-selected")
+      || b.getAttribute("aria-checked") === "true"
+      || b.getAttribute("aria-pressed") === "true"
+      || b.getAttribute("aria-selected") === "true"
+      || kind === "segmented_controlActive"
+      || kind === "pillsActive"
+      || tid.indexOf("segmented_controlActive") >= 0
+      || tid.indexOf("pillsActive") >= 0;
+  }
+  function isMenuButton(b) {
+    if (!b || b.tagName !== "BUTTON") return false;
+    if (b.closest && b.closest("[data-testid='stRadio']")) return false;
+    var kind = b.getAttribute("kind") || "";
+    var tid = b.getAttribute("data-testid") || "";
+    var variant = b.getAttribute("data-variant") || "";
+    if (variant === "segmented_control" || variant === "pills") return true;
+    if (kind.indexOf("segmented_control") === 0 || kind.indexOf("pills") === 0) return true;
+    if (tid.indexOf("stBaseButton-segmented_control") === 0 || tid.indexOf("stBaseButton-pills") === 0) return true;
+    return b.getAttribute("role") === "radio" && b.closest && !!b.closest("[data-testid='stButtonGroup'], [data-testid='stSegmentedControl'], [data-baseweb='button-group']");
+  }
+  function paintMenus(look) {
+    var idleBg, idleFg, idleBd, onBg, onFg, onBd;
+    if (look === "Fortune") {
+      idleBg = "#F6F1E7"; idleFg = "#5C3A1A"; idleBd = "#C6A15B";
+      onBg = "#C6A15B"; onFg = "#1C1915"; onBd = "#6E5220";
+    } else if (look === "Private Bank") {
+      idleBg = "#121C30"; idleFg = "#E4C77B"; idleBd = "#8A9196";
+      onBg = "#C6A15B"; onFg = "#0C1424"; onBd = "#E4C77B";
+    } else {
+      idleBg = "rgba(255,255,255,0.06)"; idleFg = "#B8C6DC"; idleBd = "rgba(255,255,255,0.22)";
+      onBg = "rgba(103,232,249,0.45)"; onFg = "#F7FEFF"; onBd = "#67E8F9";
+    }
+    doc.querySelectorAll("button").forEach(function (b) {
+      if (!isMenuButton(b)) return;
+      var on = menuOn(b);
+      setImp(b, "background", on ? onBg : idleBg);
+      setImp(b, "background-color", on ? onBg : idleBg);
+      setImp(b, "background-image", "none");
+      setImp(b, "color", on ? onFg : idleFg);
+      setImp(b, "-webkit-text-fill-color", on ? onFg : idleFg);
+      setImp(b, "border-color", on ? onBd : idleBd);
+      setImp(b, "font-weight", on ? "800" : "500");
+      setImp(b, "box-shadow", "none");
+      b.querySelectorAll("p, span, div").forEach(function (n) {
+        setImp(n, "background", "transparent");
+        setImp(n, "background-color", "transparent");
+        setImp(n, "color", on ? onFg : idleFg);
+        setImp(n, "-webkit-text-fill-color", on ? onFg : idleFg);
+        setImp(n, "font-weight", on ? "800" : "500");
+      });
+    });
+  }
   function clearFortuneChrome() {
     doc.querySelectorAll('button[role="radio"], button[data-testid^="stBaseButton-segmented_control"]').forEach(function (b) {
       clearImp(b);
@@ -14474,6 +14569,7 @@ _embed_html(
           el.setAttribute("data-mw-green", "1");
         });
       }
+      try { paintMenus(look); } catch (e) {}
     } finally {
       painting = false;
     }
