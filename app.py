@@ -508,16 +508,16 @@ div[data-testid="stMultiSelect"] [data-baseweb="tag"] {{
     color: #1C1915 !important;
     -webkit-text-fill-color: #1C1915 !important;
 }}
-.stApp button[role="radio"] {{
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"]):not([kind^="segmented_control"]):not([kind^="pills"]) {{
     background: #F6F1E7 !important;
     background-color: #F6F1E7 !important;
     color: #5C3A1A !important;
     border: 1px solid #C6A15B !important;
     box-shadow: none !important;
 }}
-.stApp button[role="radio"][aria-pressed="true"],
-.stApp button[role="radio"][aria-checked="true"],
-.stApp button[role="radio"][aria-selected="true"],
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-pressed="true"],
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-checked="true"],
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-selected="true"],
 .stApp button[role="tab"][aria-selected="true"],
 .stApp [role="tab"][aria-selected="true"] {{
     background: #C6A15B !important;
@@ -525,20 +525,20 @@ div[data-testid="stMultiSelect"] [data-baseweb="tag"] {{
     color: #1C1915 !important;
     border: 1px solid #C6A15B !important;
 }}
-.stApp button[role="radio"][aria-pressed="true"] p,
-.stApp button[role="radio"][aria-pressed="true"] span,
-.stApp button[role="radio"][aria-pressed="true"] div,
-.stApp button[role="radio"][aria-checked="true"] p,
-.stApp button[role="radio"][aria-checked="true"] span,
-.stApp button[role="radio"][aria-checked="true"] div {{
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-pressed="true"] p,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-pressed="true"] span,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-pressed="true"] div,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-checked="true"] p,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-checked="true"] span,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"])[aria-checked="true"] div {{
     color: #1C1915 !important;
     -webkit-text-fill-color: #1C1915 !important;
     background: transparent !important;
     background-color: transparent !important;
 }}
-.stApp button[role="radio"] p,
-.stApp button[role="radio"] span,
-.stApp button[role="radio"] div {{
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"]) p,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"]) span,
+.stApp button[role="radio"]:not([data-variant="segmented_control"]):not([data-variant="pills"]) div {{
     color: #5C3A1A !important;
     background: transparent !important;
     background-color: transparent !important;
@@ -14253,18 +14253,6 @@ _embed_html(
       el.style.removeProperty(p);
     });
   }
-  function menuOn(b) {
-    var kind = b.getAttribute("kind") || "";
-    var tid = b.getAttribute("data-testid") || "";
-    return b.hasAttribute("data-selected")
-      || b.getAttribute("aria-checked") === "true"
-      || b.getAttribute("aria-pressed") === "true"
-      || b.getAttribute("aria-selected") === "true"
-      || kind === "segmented_controlActive"
-      || kind === "pillsActive"
-      || tid.indexOf("segmented_controlActive") >= 0
-      || tid.indexOf("pillsActive") >= 0;
-  }
   function isMenuButton(b) {
     if (!b || b.tagName !== "BUTTON") return false;
     if (b.closest && b.closest("[data-testid='stRadio']")) return false;
@@ -14276,35 +14264,16 @@ _embed_html(
     if (tid.indexOf("stBaseButton-segmented_control") === 0 || tid.indexOf("stBaseButton-pills") === 0) return true;
     return b.getAttribute("role") === "radio" && b.closest && !!b.closest("[data-testid='stButtonGroup'], [data-testid='stSegmentedControl'], [data-baseweb='button-group']");
   }
-  function paintMenus(look) {
-    var idleBg, idleFg, idleBd, onBg, onFg, onBd;
-    if (look === "Fortune") {
-      idleBg = "#F6F1E7"; idleFg = "#5C3A1A"; idleBd = "#C6A15B";
-      onBg = "#C6A15B"; onFg = "#1C1915"; onBd = "#6E5220";
-    } else if (look === "Private Bank") {
-      idleBg = "#121C30"; idleFg = "#E4C77B"; idleBd = "#8A9196";
-      onBg = "#C6A15B"; onFg = "#0C1424"; onBd = "#E4C77B";
-    } else {
-      idleBg = "rgba(255,255,255,0.06)"; idleFg = "#B8C6DC"; idleBd = "rgba(255,255,255,0.22)";
-      onBg = "rgba(103,232,249,0.45)"; onFg = "#F7FEFF"; onBd = "#67E8F9";
-    }
+  function clearMenuInline() {
     doc.querySelectorAll("button").forEach(function (b) {
       if (!isMenuButton(b)) return;
-      var on = menuOn(b);
-      setImp(b, "background", on ? onBg : idleBg);
-      setImp(b, "background-color", on ? onBg : idleBg);
-      setImp(b, "background-image", "none");
-      setImp(b, "color", on ? onFg : idleFg);
-      setImp(b, "-webkit-text-fill-color", on ? onFg : idleFg);
-      setImp(b, "border-color", on ? onBd : idleBd);
-      setImp(b, "font-weight", on ? "800" : "500");
-      setImp(b, "box-shadow", "none");
+      ["background", "background-color", "background-image", "color", "-webkit-text-fill-color", "border", "border-color", "box-shadow", "font-weight", "opacity"].forEach(function (p) {
+        b.style.removeProperty(p);
+      });
       b.querySelectorAll("p, span, div").forEach(function (n) {
-        setImp(n, "background", "transparent");
-        setImp(n, "background-color", "transparent");
-        setImp(n, "color", on ? onFg : idleFg);
-        setImp(n, "-webkit-text-fill-color", on ? onFg : idleFg);
-        setImp(n, "font-weight", on ? "800" : "500");
+        ["background", "background-color", "color", "-webkit-text-fill-color", "font-weight"].forEach(function (p) {
+          n.style.removeProperty(p);
+        });
       });
     });
   }
@@ -14339,7 +14308,12 @@ _embed_html(
         });
         doc.querySelectorAll('button[role="radio"]').forEach(function (b) {
           var tid = b.getAttribute("data-testid") || "";
-          if (tid.indexOf("segmented_control") >= 0) return;
+          var variant = b.getAttribute("data-variant") || "";
+          var kind = b.getAttribute("kind") || "";
+          if (tid.indexOf("segmented_control") >= 0 || tid.indexOf("pills") >= 0) return;
+          if (variant === "segmented_control" || variant === "pills") return;
+          if (kind.indexOf("segmented_control") === 0 || kind.indexOf("pills") === 0) return;
+          if (b.closest && b.closest("[data-testid='stButtonGroup'], [data-testid='stSegmentedControl'], [data-baseweb='button-group']")) return;
           var on = b.getAttribute("aria-pressed") === "true"
             || b.getAttribute("aria-checked") === "true"
             || b.getAttribute("aria-selected") === "true";
@@ -14412,7 +14386,7 @@ _embed_html(
           return r > 130 && g > 130 && b > 130 && (r + g + b) > 430;
         }
         doc.querySelectorAll("[style]").forEach(function (el) {
-          if (el.closest && el.closest(".js-plotly-plot, [data-testid='stPlotlyChart'], [data-testid='stSlider'], [data-testid='stSelectSlider'], [data-baseweb='slider'], button[data-testid^='stBaseButton-segmented'], button[kind^='segmented_control']")) return;
+          if (el.closest && el.closest(".js-plotly-plot, [data-testid='stPlotlyChart'], [data-testid='stSlider'], [data-testid='stSelectSlider'], [data-baseweb='slider'], button[data-testid^='stBaseButton-segmented'], button[kind^='segmented_control'], button[data-variant='segmented_control'], button[data-variant='pills'], [data-testid='stButtonGroup'], [data-testid='stSegmentedControl']")) return;
           var cs;
           try { cs = view.getComputedStyle(el); } catch (e) { return; }
           ["Top", "Right", "Bottom", "Left"].forEach(function (side) {
@@ -14569,7 +14543,7 @@ _embed_html(
           el.setAttribute("data-mw-green", "1");
         });
       }
-      try { paintMenus(look); } catch (e) {}
+      try { clearMenuInline(); } catch (e) {}
     } finally {
       painting = false;
     }
@@ -14597,7 +14571,7 @@ _embed_html(
     });
     root.__mwTrackObs.observe(doc.documentElement, {
       subtree: true, childList: true, attributes: true,
-      attributeFilter: ["class", "style"]
+      attributeFilter: ["class", "style", "data-selected", "aria-checked", "aria-pressed", "aria-selected"]
     });
   }
   root.__mwSliderTick = tickSliders;
