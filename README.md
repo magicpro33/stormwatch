@@ -37,7 +37,6 @@ downstream nodes each wave historically reaches — with lag and hit rate.
    - `requirements.txt`, `.streamlit/config.toml`
    Engine and app versions must match (`2.43`).
 
-**Windows desktop:** see `WINDOWS_DESKTOP.md`. Zip `dist\MoneyWeather\` after
-`build_windows.ps1` — not the small source `moneyweather.zip` (if present).
+**Windows desktop:** the build lives in `../moneymaker desktop`. See that folder's `WINDOWS_DESKTOP.md`.
 
 Research tool. Probability tilts, not prophecy. Not investment advice.
