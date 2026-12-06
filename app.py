@@ -234,8 +234,8 @@ def _money_green_css() -> str:
 
     Streamlit Cloud's widgets no longer use the old baseweb test ids, so
     both shapes are covered. The number sitting on the slider stays clear.
-    The orange track fill is a gradient on its own class (no pixel height),
-    so the paint script recolors that gradient; this block covers the thumb.
+    The filled track is a live linear-gradient, so the paint script rebuilds
+    that gradient in money green. This block covers the thumb.
     """
     return """
 .stApp [data-testid="stSlider"] [role="slider"],
@@ -1876,13 +1876,31 @@ def _menu_category_css() -> str:
                 "background:transparent !important;background-color:transparent !important;}"
             )
         else:
+            bank = _look_name() == "Private Bank"
+            if bank:
+                idle_bg, idle_fg, idle_bd = "#121C30", "#E4C77B", "#8A9196"
+                act_bg, act_fg, act_bd = "#C6A15B", "#0C1424", "#A68534"
+            else:
+                idle_bg, idle_fg, idle_bd = "rgba(255,255,255,0.05)", "#B8C6DC", "rgba(255,255,255,0.18)"
+                act_bg, act_fg, act_bd = "rgba(103,232,249,0.30)", "#EAF2FF", "#67E8F9"
             rules.append(
-                f"{base} > button, {base} > button *, {base} > * button, {base} > * button *"
-                "{color:#B8C6DC !important;}"
+                f"{idle}{{background:{idle_bg} !important;background-color:{idle_bg} !important;"
+                f"color:{idle_fg} !important;border:1px solid {idle_bd} !important;}}"
             )
-            rules.append(act + "{background:rgba(103,232,249,0.16) !important;border-color:"
-                         + _bank_edge("#67E8F9") + " !important;}")
-            rules.append(act.replace(",", " *,") + " *{color:#EAF2FF !important;font-weight:500 !important;}")
+            rules.append(
+                f"{idle} *{{color:{idle_fg} !important;-webkit-text-fill-color:{idle_fg} !important;"
+                "background:transparent !important;background-color:transparent !important;}"
+            )
+            rules.append(
+                f"{act}{{background:{act_bg} !important;background-color:{act_bg} !important;"
+                f"color:{act_fg} !important;-webkit-text-fill-color:{act_fg} !important;"
+                f"border:1px solid {act_bd} !important;font-weight:700 !important;}}"
+            )
+            rules.append(
+                act.replace(",", " *,") + f" *{{color:{act_fg} !important;"
+                f"-webkit-text-fill-color:{act_fg} !important;font-weight:700 !important;"
+                "background:transparent !important;background-color:transparent !important;}"
+            )
     rules.append(
         "[class*='_safe_ai'] label, [class*='_safe_ai'] label p, "
         "[class*='_safe_ai'] label span {"
@@ -1989,6 +2007,55 @@ def _menu_category_css() -> str:
         rules.append(
             f'[class*="{_slug}"]{{border-left:3px solid {_bank_edge(_pc)} !important;'
             f"border-radius:10px}}"
+        )
+    look = _look_name()
+    if look == "Fortune":
+        idle_bg, idle_fg, idle_bd = "#F6F1E7", "#5C3A1A", "#C6A15B"
+        act_bg, act_fg, act_bd = "#C6A15B", "#1C1915", "#8C6A32"
+    elif look == "Private Bank":
+        idle_bg, idle_fg, idle_bd = "#121C30", "#E4C77B", "#8A9196"
+        act_bg, act_fg, act_bd = "#C6A15B", "#0C1424", "#A68534"
+    else:
+        idle_bg, idle_fg, idle_bd = "rgba(255,255,255,0.05)", "#B8C6DC", "rgba(255,255,255,0.18)"
+        act_bg, act_fg, act_bd = "rgba(103,232,249,0.30)", "#EAF2FF", "#67E8F9"
+    # Every pill bar, including the look switch and bars that are not in the menu map.
+    # Streamlit 1.55 uses stButtonGroup; newer builds use stSegmentedControl.
+    for scope in (
+        ".stApp .st-key-mw_look_bar [data-baseweb='button-group']",
+        ".stApp [data-testid='stButtonGroup']",
+        ".stApp [data-testid='stSegmentedControl']",
+        ".stApp [data-baseweb='tab-list']",
+    ):
+        idle = (
+            f"{scope} button:not([kind='segmented_controlActive'])"
+            f":not([data-testid='stBaseButton-segmented_controlActive'])"
+            f":not([aria-selected='true'])"
+        )
+        act = (
+            f"{scope} button[kind='segmented_controlActive'],"
+            f"{scope} button[data-testid='stBaseButton-segmented_controlActive'],"
+            f"{scope} button[aria-checked='true'],"
+            f"{scope} button[aria-pressed='true'],"
+            f"{scope} button[aria-selected='true'],"
+            f"{scope} [role='tab'][aria-selected='true']"
+        )
+        rules.append(
+            f"{idle}{{background:{idle_bg} !important;background-color:{idle_bg} !important;"
+            f"color:{idle_fg} !important;border-color:{idle_bd} !important;}}"
+        )
+        rules.append(
+            f"{idle} *{{color:{idle_fg} !important;-webkit-text-fill-color:{idle_fg} !important;"
+            "background:transparent !important;}"
+        )
+        rules.append(
+            f"{act}{{background:{act_bg} !important;background-color:{act_bg} !important;"
+            f"color:{act_fg} !important;-webkit-text-fill-color:{act_fg} !important;"
+            f"border-color:{act_bd} !important;font-weight:700 !important;}}"
+        )
+        rules.append(
+            act.replace(",", " *,") + f" *{{color:{act_fg} !important;"
+            f"-webkit-text-fill-color:{act_fg} !important;font-weight:700 !important;"
+            "background:transparent !important;background-color:transparent !important;}"
         )
     return "\n".join(rules)
 
@@ -14068,71 +14135,66 @@ _embed_html(
       .replace(/#e87722/ig, "rgb(63, 191, 127)")
       .replace(/rgba?\(\s*232\s*,\s*119\s*,\s*34(?:\s*,\s*[\d.]+)?\s*\)/ig, "rgb(63, 191, 127)");
   }
-  function gradientRules() {
-    var map = Object.create(null);
-    var sheets = doc.styleSheets;
-    for (var i = 0; i < sheets.length; i++) {
-      var rules;
-      try { rules = sheets[i].cssRules; } catch (e) { continue; }
-      if (!rules) continue;
-      for (var j = 0; j < rules.length; j++) {
-        var sel = rules[j].selectorText || "";
-        if (!/^\\.[A-Za-z0-9_-]+$/.test(sel)) continue;
-        var st = rules[j].style;
-        if (!st) continue;
-        var bg = st.getPropertyValue("background-image") || st.getPropertyValue("background") || "";
-        var gm = String(bg).match(/linear-gradient\\((?:[^()]|\\([^()]*\\))*\\)/i);
-        if (!gm) continue;
-        map[sel.slice(1)] = gm[0];
-      }
-    }
-    return map;
-  }
-  function sliderSheet() {
-    var tag = doc.getElementById("mw-slider-fills");
-    if (!tag) {
-      tag = doc.createElement("style");
-      tag.id = "mw-slider-fills";
-      (doc.head || doc.documentElement).appendChild(tag);
-    }
-    return tag;
-  }
   function clearSliderFills() {
-    var tag = doc.getElementById("mw-slider-fills");
-    if (tag) tag.textContent = "";
-    doc.querySelectorAll("[data-mw-sid]").forEach(function (el) {
-      el.removeAttribute("data-mw-sid");
+    doc.querySelectorAll("[data-mw-track]").forEach(function (el) {
+      el.style.removeProperty("background-image");
+      el.style.removeProperty("background-color");
+      el.removeAttribute("data-mw-track");
     });
   }
-  function paintSliderFills() {
-    var map = gradientRules();
-    var css = [];
-    var seen = Object.create(null);
-    doc.querySelectorAll('[data-testid="stSlider"] div, [data-testid="stSelectSlider"] div').forEach(function (el) {
-      var cls = typeof el.className === "string" ? el.className : "";
-      var parts = cls.split(/\\s+/);
-      var authored = "";
-      for (var i = 0; i < parts.length; i++) {
-        if (parts[i] && map[parts[i]]) { authored = map[parts[i]]; break; }
-      }
-      if (!authored || authored.indexOf("gradient") < 0 || !hasOrange(authored)) {
-        if (el.hasAttribute("data-mw-sid")) el.removeAttribute("data-mw-sid");
-        return;
-      }
-      var id = el.getAttribute("data-mw-sid");
-      if (!id) {
-        root.__mwSid = (root.__mwSid || 0) + 1;
-        id = "s" + root.__mwSid;
-        el.setAttribute("data-mw-sid", id);
-      }
-      if (seen[id]) return;
-      seen[id] = 1;
-      var g = recolorOrange(authored);
-      css.push('[data-mw-sid="' + id + '"]{background-color:transparent !important;background-image:' + g + ' !important;background-repeat:no-repeat !important;background-size:100% 100% !important;}');
+  function sliderPct(thumb) {
+    var now = parseFloat(thumb.getAttribute("aria-valuenow"));
+    var min = parseFloat(thumb.getAttribute("aria-valuemin"));
+    var max = parseFloat(thumb.getAttribute("aria-valuemax"));
+    if (!(max > min) || isNaN(now)) return null;
+    return Math.max(0, Math.min(100, ((now - min) / (max - min)) * 100));
+  }
+  function sliderTrack(slider) {
+    var best = null;
+    var bestW = 0;
+    slider.querySelectorAll("div").forEach(function (el) {
+      if (el.querySelector && el.querySelector("[role='slider']")) return;
+      var cs;
+      try { cs = (doc.defaultView || root).getComputedStyle(el); } catch (e) { return; }
+      var h = parseFloat(cs.height) || 0;
+      var w = parseFloat(cs.width) || 0;
+      if (h < 1 || h > 16 || w < 40) return;
+      var img = cs.backgroundImage || "";
+      if (img.indexOf("gradient") < 0 && el.getAttribute("data-mw-track") !== "1") return;
+      if (w >= bestW) { best = el; bestW = w; }
     });
-    var tag = sliderSheet();
-    var text = css.join("\\n");
-    if (tag.textContent !== text) tag.textContent = text;
+    return best;
+  }
+  function paintSliderFills(look) {
+    var rest = look === "Fortune" ? "rgb(227, 213, 190)" : "rgb(36, 48, 68)";
+    var fill = "rgb(63, 191, 127)";
+    doc.querySelectorAll('[data-testid="stSlider"], [data-testid="stSelectSlider"]').forEach(function (slider) {
+      var thumbs = slider.querySelectorAll("[role='slider']");
+      if (!thumbs.length) return;
+      var pts = [];
+      for (var i = 0; i < thumbs.length; i++) {
+        var p = sliderPct(thumbs[i]);
+        if (p !== null) pts.push(p);
+      }
+      if (!pts.length) return;
+      pts.sort(function (a, b) { return a - b; });
+      var track = sliderTrack(slider);
+      if (!track) return;
+      var g;
+      if (pts.length === 1) {
+        var p = pts[0];
+        g = "linear-gradient(to right, " + fill + " 0%, " + fill + " " + p + "%, "
+          + rest + " " + p + "%, " + rest + " 100%)";
+      } else {
+        var a = pts[0];
+        var b = pts[pts.length - 1];
+        g = "linear-gradient(to right, " + rest + " 0%, " + rest + " " + a + "%, "
+          + fill + " " + a + "%, " + fill + " " + b + "%, " + rest + " " + b + "%, " + rest + " 100%)";
+      }
+      setImp(track, "background-color", "transparent");
+      setImp(track, "background-image", g);
+      track.setAttribute("data-mw-track", "1");
+    });
   }
   function tickSliders() {
     var mark = doc.getElementById("mw-paint");
@@ -14143,7 +14205,7 @@ _embed_html(
       clearSliderFills();
       return;
     }
-    try { paintSliderFills(); } catch (e) {}
+    try { paintSliderFills(look); } catch (e) {}
   }
   function clearImp(el) {
     if (!el || !el.style) return;
@@ -14167,7 +14229,7 @@ _embed_html(
     var money = fortune || look === "Private Bank";
     painting = true;
     try {
-      if (money) { try { paintSliderFills(); } catch (e) {} }
+      if (money) { try { paintSliderFills(look); } catch (e) {} }
       if (!fortune) clearFortuneChrome();
       if (fortune) {
         doc.querySelectorAll('button[data-testid^="stBaseButton-segmented_control"], button[kind^="segmented_control"]').forEach(function (b) {
