@@ -355,7 +355,7 @@ footer a:hover{color:var(--ac)}
   <div class="scard" id="carry-card"><div class="slbl">BOJ Rate (Japan) <span class="hlp-wrap"><span class="hlp" tabindex="0">?</span><div class="hlp-tip"><strong>Bank of Japan Policy Rate (%)</strong>Japan's overnight rate, raised to 1.00% in June 2026 after a decade near zero. Japan’s economy contracted again into December, and the yen weakened through 160. The BOJ is not matching a Fed that is still hiking.<div class="tip-why">Why it matters: The Fed-BOJ gap funds the global "yen carry trade" -- borrow cheap yen, buy higher-yielding USD assets. When BOJ hikes fast or the gap narrows suddenly, carry trades unwind violently (Aug 2024: Nikkei -12.4% in one day).</div></div></span><button class="rbtn" onclick="rv('sl-boj',100)">RST</button></div><div id="v-boj" class="sval editable" onclick="editVal('boj')" title="Click to type exact value">1.00%</div><input type="range" min="0" max="300" value="100" id="sl-boj" oninput="scheduleUpd()"><div style="display:flex;justify-content:space-between;font-size:9px;color:var(--mu);margin-top:3px"><span>0.0%</span><span>3.0%</span></div></div>
   <div class="scard" id="usdjpy-card"><div class="slbl">USD/JPY Rate <span class="hlp-wrap"><span class="hlp" tabindex="0">?</span><div class="hlp-tip"><strong>USD/JPY Exchange Rate</strong>How many yen buy one dollar. Live from Yahoo JPY=X. Tuesday Dec 8 2026 close was about 160.78. The yen is weaker, not stronger. A fast drop toward 145 with a BOJ hike is still the carry-unwind tell.<div class="tip-why">Why it matters: A falling USD/JPY (yen strengthening fast) signals the carry trade unwinding -- leveraged funds rush to buy back yen, forcing liquidation of the risk assets (tech stocks, BTC, EM) that carry funded. Below 145 with a BOJ hike = danger zone.</div></div></span><button class="rbtn" onclick="rv('sl-usdjpy',1608)">RST</button></div><div id="v-usdjpy" class="sval editable" onclick="editVal('usdjpy')" title="Click to type exact value">160.8</div><input type="range" min="1000" max="1800" value="1608" id="sl-usdjpy" oninput="scheduleUpd()"><div style="display:flex;justify-content:space-between;font-size:9px;color:var(--mu);margin-top:3px"><span>100</span><span>180</span></div><div id="carry-display" style="margin-top:5px;font-family:'JetBrains Mono',monospace;font-size:10px"></div></div>
 </div>
-<div class="fp"><div class="pt">Macro Signal Dashboard &mdash; 10 Signals (Groman Core 5 + Spread &middot; Carry &middot; VIX &middot; Copper/Gold &middot; Credit)</div><div class="sgg" id="sigs"></div><div style="font-size:10px;color:var(--mu);margin-top:5px">Groman core (Dollar, Stocks, 10Y, Gold, Bitcoin) all GREEN = QE confirmed &bull; All RED = plan failing &bull; VIX, Copper/Gold &amp; Credit are live market-confirmation signals &mdash; watch for divergence between model and market</div></div>
+<div class="fp"><div class="pt">Macro Signal Dashboard &mdash; 11 Signals (Groman Core 5 + Spread &middot; Carry &middot; VIX &middot; Copper/Gold &middot; Credit &middot; Powell Put)</div><div class="sgg" id="sigs"></div><div style="font-size:10px;color:var(--mu);margin-top:5px">Groman core (Dollar, Stocks, 10Y, Gold, Bitcoin) all GREEN = QE confirmed &bull; All RED = plan failing &bull; VIX, Copper/Gold &amp; Credit are live market-confirmation signals &mdash; watch for divergence between model and market &bull; Powell put is the Fed backstop: the strike is the S&amp;P decline they can ignore at this CPI. OFF while inflation is the job. LIVE when CPI is under 3% and policy is already easing.</div></div>
 <div class="g2"><div class="panel"><div class="pt">S&amp;P 500 &mdash; 12-Month Projection</div><div class="cw"><canvas id="spxC"></canvas></div></div><div class="panel"><div class="pt">Sector Rotation Radar</div><div class="cw"><canvas id="sectorC"></canvas></div></div></div>
 <div class="fp"><div class="pt">Projected Moves &mdash; Key Instruments (Click for Details)</div><div id="obs"></div></div>
 <div class="mbar" id="mbar"></div>
@@ -1878,6 +1878,23 @@ function mkAvoid(arr,cid){
  }).join('');
 }
 
+// Powell put: the market's name for the Fed backstop (the 2019 pivot), not a claim about who chairs the Fed.
+// 2019 anchor: CPI near 2% and an S&P decline of about 20% got the pivot.
+// 2022 anchor: CPI near 9% and a 25% bear was not enough. Each point of CPI above 2% buries the strike 5 points.
+function powellPut(v){
+ const strike = Math.max(15, Math.min(50, 20 + 5 * Math.max(0, v.cpi - 2)));
+ const spx = (typeof LIVE_IDX !== 'undefined' && LIVE_IDX.spx) || BASE_IDX.spx;
+ const dd = BASE_IDX.spx > 0 ? Math.max(0, (BASE_IDX.spx - spx) / BASE_IDX.spx * 100) : 0;
+ const vix = (typeof LIVE_IDX !== 'undefined') ? LIVE_IDX.vix : null;
+ const vixUsed = vix == null ? 0 : Math.max(0, Math.min(1, (vix - 16) / 28));
+ const used = Math.max(dd / strike, vixUsed);
+ const cushion = Math.max(0, strike * (1 - used));
+ const live = v.cpi < 3.0 && (v.qe >= 55 || v.fed < 3.25);
+ const off = v.cpi >= 3.4 && v.qe < 30 && v.fed >= 3.5;
+ const state = live ? 'live' : off ? 'off' : 'watch';
+ return {strike, cushion, dd, state};
+}
+
 function updSigs(v){
  const sp = v.spread !== undefined ? v.spread : (v.y10 - (v.y2||v.y10));
  const spreadBull = sp > 0.50;
@@ -1897,6 +1914,7 @@ function updSigs(v){
  const crBase  = bi.hyg/bi.ief;
  const crMom   = crNow!=null?((crNow-crBase)/crBase*100):null;
  const vix     = li.vix;
+ const pp = powellPut(v);
  const sig=[
   {ic:'&#x1F4B5;',nm:'Dollar (DXY)',    bu:v.dxy<98,              be:v.dxy>104,    sub:v.dxy.toFixed(1)},
   {ic:'&#x1F4C8;',nm:'Stocks (Risk)',   bu:v.qe>60&&v.iran>60,    be:v.oil>95,     sub:''},
@@ -1916,11 +1934,16 @@ function updSigs(v){
   // NEW: Credit (HYG/IEF) — high-yield vs treasuries; falling ratio = credit stress precedes equities
   {ic:'&#x1F3E6;',nm:'Credit Risk',     bu:crMom!=null&&crMom>1,  be:crMom!=null&&crMom<-2,
    sub:crMom!=null?(crMom>=0?'+':'')+crMom.toFixed(1)+'%':'offline'},
+  // Powell put — strike is the decline the Fed can still ignore. Green only when the backstop is the policy.
+  {ic:'&#x1F6E1;',nm:'Powell Put', bu:pp.state==='live', be:pp.state==='off',
+   sub:(pp.state==='live'?'LIVE':pp.state==='off'?'OFF':'WATCH')+' \u2212'+pp.strike.toFixed(0)+'%',
+   tip:'Fed backstop. Strike \u2212'+pp.strike.toFixed(0)+'% is the S&P decline they can ignore at CPI '+v.cpi.toFixed(1)+'%. About '+pp.cushion.toFixed(0)+'% of that cushion is still unused. 2019 pivoted near \u221220% with CPI at 2%. 2022 did not pivot through a \u221225% bear with CPI near 9%. LIVE only when CPI is under 3% and the Fed is easing or QE is the base case.'},
  ];
  document.getElementById('sigs').innerHTML=sig.map(s=>{
   const cls=s.bu?'bu':s.be?'be':'ne';
   const st=(s.bu?'BULLISH':s.be?'BEARISH':'NEUTRAL')+(s.sub?' '+s.sub:'');
-  return'<div class="sgc '+cls+'"><div class="si">'+s.ic+'</div><div class="sn">'+s.nm+'</div><div class="ss">'+st+'</div></div>';
+  const tip=s.tip?' title="'+s.tip.replace(/"/g,'')+'"':'';
+  return'<div class="sgc '+cls+'"'+tip+'><div class="si">'+s.ic+'</div><div class="sn">'+s.nm+'</div><div class="ss">'+st+'</div></div>';
  }).join('');
 }
 
@@ -2039,6 +2062,8 @@ function updMbar(v,k){
  const sp = v.spread !== undefined ? v.spread : (v.y10 - (v.y2||v.y10));
  const spreadStr = (sp>=0?'+':'')+sp.toFixed(2)+'%';
  const carryGap = v.fed - v.boj;
+ const pp = powellPut(v);
+ const ppWord = pp.state==='live' ? 'LIVE' : pp.state==='watch' ? 'WATCH' : 'OFF';
  const chips=[
   ['⛽ $'+v.oil,         v.oil<80],
   ['Fed '+v.fed.toFixed(2)+'%', v.fed<4.5],
@@ -2046,6 +2071,7 @@ function updMbar(v,k){
   ['10Y '+v.y10.toFixed(2)+'%', v.y10<4.2],
   ['Spread '+spreadStr,         sp>0.5],
   ['CPI '+v.cpi.toFixed(1)+'%', v.cpi<3.5],
+  ['Powell put '+ppWord+' \u2212'+pp.strike.toFixed(0)+'%', pp.state==='live' ? true : pp.state==='watch' ? 'watch' : false],
   ['DXY '+v.dxy.toFixed(1),     v.dxy<100],
   ['BOJ '+v.boj.toFixed(2)+'%', v.boj<1.5],
   ['USD/JPY '+v.usdjpy.toFixed(1), v.usdjpy>150],
@@ -2060,7 +2086,7 @@ function updMbar(v,k){
   ['Buy $'+Math.round(v.bb)+'B', v.bb<40],
   ['YCC '+(v.ycc<0.3?'OFF':v.ycc.toFixed(2)+'%'), v.ycc<0.5],
  ];
- document.getElementById('mbar').innerHTML=chips.map(([l,ok])=>{const c=ok?'var(--ac3)':'var(--red)';return'<div class="mch" style="color:'+c+';border-color:'+c+'">'+l+'</div>';}).join('');
+ document.getElementById('mbar').innerHTML=chips.map(([l,ok])=>{const c=ok==='watch'?'var(--gold)':ok?'var(--ac3)':'var(--red)';return'<div class="mch" style="color:'+c+';border-color:'+c+'">'+l+'</div>';}).join('');
 }
 
 // ── DEBASEMENT ENGINE ────────────────────────────────────────
