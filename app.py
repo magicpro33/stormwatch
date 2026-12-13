@@ -7564,6 +7564,9 @@ _HUB_KEEP_TOGGLES = {
     "el_safe_ai",
     "apex_thatbiz", "poc_thatbiz", "sw_thatbiz", "hs_thatbiz",
     "kw_thatbiz", "ib_thatbiz", "te_thatbiz", "top20_thatbiz", "el_thatbiz",
+    "apex_shortage", "poc_shortage", "sw_shortage", "hs_shortage",
+    "kw_shortage", "ib_shortage", "te_shortage", "top20_shortage", "el_shortage",
+    "ig_shortage",
     "ib_big_only", "ib_officials",
 }
 
@@ -7649,7 +7652,7 @@ def _hub_keep_is_toggle(k: str) -> bool:
     if k in _HUB_KEEP_TOGGLES:
         return True
     if "_tog_" in k or k.endswith(
-            ("_filter", "_toggle", "_use_cat", "_safe_ai", "_thatbiz")):
+            ("_filter", "_toggle", "_use_cat", "_safe_ai", "_thatbiz", "_shortage")):
         return True
     return False
 
@@ -7913,6 +7916,8 @@ def _rank_filters_html(key: str) -> str:
         extra.append("<b style='color:#E8C872;'>3 Magic Rules</b>")
     if st.session_state.get(f"{key}_safe_ai"):
         extra.append("<b style='color:#6EE7B7;'>SAFE FROM AI</b>")
+    if st.session_state.get(f"{key}_shortage"):
+        extra.append("<b style='color:#E87722;'>Shortages</b>")
     if key == "ib" and st.session_state.get("ib_officials"):
         extra.append("<b style='color:#67E8F9;'>Officials</b>")
     if not extra:
@@ -8099,7 +8104,7 @@ def _render_macro_lens_block(prefix: str, asof, closes, gauge, *,
 
 def _catalysts_section(key: str, pill: bool = True, cat_color: str = "#FF9B6A",
                        pill_key: str | None = None, extra_filters=None):
-    """Catalyst rank toggle plus 3 Magic Rules and SAFE FROM AI filters."""
+    """Catalyst rank toggle plus 3 Magic Rules, SAFE FROM AI, and Shortages."""
     ctx = _hub_pill(pill_key) if pill else st.container()
     with ctx:
         cat_col, ai_col = st.columns([1.35, 1], gap="medium")
@@ -8136,6 +8141,14 @@ def _catalysts_section(key: str, pill: bool = True, cat_color: str = "#FF9B6A",
             )
             if _safe_ai_on(key):
                 st.caption("On — services AI is replacing stay off this list.")
+            st.toggle(
+                "Shortages",
+                key=f"{key}_shortage",
+                help=getattr(ce, "SHORTAGE_HELP",
+                             "Keep companies in a scarce market."),
+            )
+            if _shortage_on(key):
+                st.caption("On — only scarce markets stay on this list.")
             if extra_filters:
                 extra_filters()
     return bool(on)
@@ -8149,12 +8162,20 @@ def _thatbiz_on(key: str) -> bool:
     return bool(st.session_state.get(f"{key}_thatbiz"))
 
 
+def _shortage_on(key: str) -> bool:
+    return bool(st.session_state.get(f"{key}_shortage"))
+
+
 def _filter_hid_msg(key: str, noun: str = "name") -> str:
     bits = []
     if _thatbiz_on(key):
         bits.append("3 Magic Rules")
     if _safe_ai_on(key):
         bits.append("SAFE FROM AI")
+    if _shortage_on(key):
+        bits.append("Shortages")
+    if bits == ["Shortages"]:
+        return "Shortages kept none of the names on this list."
     who = " and ".join(bits) if bits else "Filters"
     return f"{who} hid every {noun} on this list."
 
@@ -8207,6 +8228,39 @@ def _apply_thatbiz(df, key: str, ticker_col: str = "Ticker"):
     return out
 
 
+def _apply_shortage(df, key: str, ticker_col: str = "Ticker"):
+    """Keep scarce-market names when that scanner's switch is on."""
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return df
+    if not _shortage_on(key):
+        return df
+    try:
+        buckets = ce.shortage_ticker_map()
+    except Exception as e:
+        log_exc("shortages", e)
+        st.caption("Shortages could not read company descriptions.")
+        return df
+    if not buckets:
+        st.caption("Shortages needs the nightly dump's company descriptions. "
+                   "Nothing was removed.")
+        return df
+    n0 = len(df)
+    try:
+        out = ce.filter_shortages(df, True, ticker_col)
+    except Exception as e:
+        log_exc("shortages", e)
+        st.caption("Shortages could not read company descriptions.")
+        return df
+    kept = len(out)
+    hid = n0 - kept
+    if kept and hid:
+        st.caption(
+            f"Shortages kept {kept} "
+            f"{'company' if kept == 1 else 'companies'} in scarce markets "
+            f"and hid {hid}.")
+    return out
+
+
 def _with_rank(df):
     """Stamp a 1-based rank on the current list order."""
     try:
@@ -8230,6 +8284,9 @@ def _with_catalysts(df, on, ticker_col="Ticker", safe_key=None):
         if df is None or not isinstance(df, pd.DataFrame) or df.empty:
             return _done(df)
         df = _apply_thatbiz(df, safe_key, ticker_col)
+        if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+            return _done(df)
+        df = _apply_shortage(df, safe_key, ticker_col)
         if df is None or not isinstance(df, pd.DataFrame) or df.empty:
             return _done(df)
     if on:
@@ -8509,6 +8566,16 @@ def _order_with_cat(order, df):
                 break
         if not placed:
             order = cat_cols + order
+    short = getattr(ce, "SHORTAGE_COL", "Shortage")
+    if df is not None and short in getattr(df, "columns", []):
+        order = [c for c in order if c != short]
+        if "Sector" in order:
+            i = order.index("Sector") + 1
+        elif "Ticker" in order:
+            i = order.index("Ticker") + 1
+        else:
+            i = 0
+        order = order[:i] + [short] + order[i:]
     if df is not None and "#" in getattr(df, "columns", []):
         order = [c for c in order if c != "#"]
         order = ["#"] + order
@@ -9546,6 +9613,9 @@ def _render_scan_hub_help():
                "centers, staffing, ad agencies, bookkeeping and tax prep, "
                "translation, content and SEO shops, tutoring, and travel "
                "agencies. Software vendors and physical businesses stay.")
+    st.markdown("#### Shortages")
+    st.caption(getattr(ce, "SHORTAGE_HELP",
+                       "The switch next to Catalysts keeps companies in a scarce market."))
     meanings = {
         "washout":  "New 63-day low. In this sample, washed-out names bounced.",
         "earn_up":  "Dump earnings growth at least 25%.",
@@ -13237,6 +13307,7 @@ with st.container(border=True, key="mw_page"):
                         _tdf = _tdf.copy()
                         _tdf = _apply_safe_ai(_tdf, "te")
                         _tdf = _apply_thatbiz(_tdf, "te")
+                        _tdf = _apply_shortage(_tdf, "te")
                         if _tdf is None or _tdf.empty:
                             st.info(_filter_hid_msg("te"))
                         else:

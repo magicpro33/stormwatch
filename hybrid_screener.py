@@ -1477,6 +1477,13 @@ def render_hybrid_screener() -> None:
                              "Hide companies that sell a service AI is replacing."))
             if safe_ai:
                 st.caption("On — services AI is replacing stay off this list.")
+            shortage = st.toggle(
+                "Shortages",
+                key=_k("shortage"),
+                help=getattr(ce, "SHORTAGE_HELP",
+                             "Keep companies in a scarce market."))
+            if shortage:
+                st.caption("On — only scarce markets stay on this list.")
 
     extra = []
     if use_cat:
@@ -1485,6 +1492,8 @@ def render_hybrid_screener() -> None:
         extra.append("<b style='color:#E8C872;'>3 Magic Rules</b>")
     if safe_ai:
         extra.append("<b style='color:#6EE7B7;'>SAFE FROM AI</b>")
+    if shortage:
+        extra.append("<b style='color:#E87722;'>Shortages</b>")
     if not extra:
         rank_filters = ""
     elif len(extra) == 1:
@@ -1605,6 +1614,30 @@ def render_hybrid_screener() -> None:
                     "that fail pricing power, moat, or fortress.")
         if display is not None and display.empty:
             st.info("3 Magic Rules hid every name on this list.")
+    if shortage and display is not None and not getattr(display, "empty", True):
+        _n0 = len(display)
+        try:
+            _buckets = ce.shortage_ticker_map()
+        except Exception:
+            _buckets = {}
+        if not _buckets:
+            st.caption("Shortages needs the nightly dump's company descriptions. "
+                       "Nothing was removed.")
+        else:
+            try:
+                display = ce.filter_shortages(display, True)
+            except Exception:
+                pass
+            else:
+                _kept = len(display)
+                _hid = _n0 - _kept
+                if _kept and _hid:
+                    st.caption(
+                        f"Shortages kept {_kept} "
+                        f"{'company' if _kept == 1 else 'companies'} "
+                        f"in scarce markets and hid {_hid}.")
+            if display is not None and display.empty:
+                st.info("Shortages kept none of the names on this list.")
     if use_cat and display is not None and not getattr(display, "empty", True):
         try:
             with st.spinner("Reading catalyst signals…"):
@@ -1720,14 +1753,14 @@ def render_hybrid_screener() -> None:
 
     if _best_eps:
         order = [c for c in [
-            "#", "Ticker", "Sector",
+            "#", "Ticker", "Sector", "Shortage",
             getattr(ce, "HEALTH_COL", "Health/Piotroski"),
             getattr(ce, "SETUP_COL", "Clean Setup"),
             "POC", "ToPOC%", "Forward EPS", "Price",
         ] if c in display.columns]
     else:
         order = [c for c in [
-            "#", "Ticker", "Sector",
+            "#", "Ticker", "Sector", "Shortage",
             getattr(ce, "HEALTH_COL", "Health/Piotroski"),
             getattr(ce, "SETUP_COL", "Clean Setup"),
             "Price",

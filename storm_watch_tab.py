@@ -719,6 +719,14 @@ def render_storm_watch_tab(asof: str | None = None, closes=None, gauge=None,
                      "bookkeeping, translation, and similar.")
             if safe_ai:
                 st.caption("On — services AI is replacing stay off this list.")
+            shortage = st.toggle(
+                "Shortages",
+                key="sw_shortage",
+                help="Keep companies in a scarce market: grid equipment, gas "
+                     "turbines, memory and storage, construction trades, "
+                     "housing, home and elder care, clinical care, and child care.")
+            if shortage:
+                st.caption("On — only scarce markets stay on this list.")
 
     extra = []
     if use_cat:
@@ -727,6 +735,8 @@ def render_storm_watch_tab(asof: str | None = None, closes=None, gauge=None,
         extra.append("<b style='color:#E8C872;'>3 Magic Rules</b>")
     if safe_ai:
         extra.append("<b style='color:#6EE7B7;'>SAFE FROM AI</b>")
+    if shortage:
+        extra.append("<b style='color:#E87722;'>Shortages</b>")
     if not extra:
         rank_filters = ""
     elif len(extra) == 1:
@@ -811,6 +821,7 @@ def render_storm_watch_tab(asof: str | None = None, closes=None, gauge=None,
             st.caption("Catalysts unavailable for this list — dump or news feed failed.")
     _dropped = 0
     _tb_dropped = 0
+    _sh_dropped = 0
     try:
         import cascade_engine as ce
         if thatbiz:
@@ -833,6 +844,23 @@ def render_storm_watch_tab(asof: str | None = None, closes=None, gauge=None,
                     f"SAFE FROM AI hid {_dropped} "
                     f"{'company' if _dropped == 1 else 'companies'} "
                     "whose service AI is replacing.")
+        _sh_dropped = 0
+        if shortage:
+            _n0 = len(show) if show is not None else 0
+            _buckets = ce.shortage_ticker_map()
+            if not _buckets:
+                st.caption("Shortages needs the nightly dump's company descriptions. "
+                           "Nothing was removed.")
+            else:
+                show = ce.filter_shortages(show, True)
+                view = ce.filter_shortages(view, True)
+                _sh_kept = len(show) if show is not None else 0
+                _sh_dropped = _n0 - _sh_kept
+                if _sh_kept and _sh_dropped:
+                    st.caption(
+                        f"Shortages kept {_sh_kept} "
+                        f"{'company' if _sh_kept == 1 else 'companies'} "
+                        f"in scarce markets and hid {_sh_dropped}.")
         show = ce.stamp_rank(show)
         view = ce.stamp_rank(view)
     except Exception:
@@ -863,7 +891,11 @@ def render_storm_watch_tab(asof: str | None = None, closes=None, gauge=None,
             _hid.append("3 Magic Rules")
         if safe_ai and _dropped:
             _hid.append("SAFE FROM AI")
-        if _hid:
+        if shortage and _sh_dropped:
+            _hid.append("Shortages")
+        if _hid == ["Shortages"]:
+            st.info("Shortages kept none of the names on this list.")
+        elif _hid:
             st.info(" and ".join(_hid) + " hid every name on this list.")
         else:
             st.info("No names match those filters — lower the shakeout minimum or add sectors.")

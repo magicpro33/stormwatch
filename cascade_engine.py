@@ -2309,6 +2309,7 @@ SCAN_COL_HELP = {
     "Ticker": "Exchange symbol. Tap the row to open the chart and company profile.",
     "Name": "Company or fund name from the nightly dump.",
     "Sector": "GICS-style sector from the nightly dump.",
+    "Shortage": "Which scarce market this company is in: grid equipment, gas turbines, memory and storage, construction trades, housing, home and elder care, clinical care, or child care.",
     "Price": "Last close in the nightly dump, unless a live quote column is also shown.",
     "Live": "Live last trade (Alpaca when a key is set, otherwise Yahoo — can lag ~15 min).",
     "Chg%": "Percent change vs the prior session close.",
@@ -3779,6 +3780,264 @@ def thatbiz_pass_tickers() -> set:
             good.add(str(tk).upper())
     _THATBIZ_CACHE["hit"] = (mt, good)
     return good
+
+
+# ── Shortages (one keep-filter for scarce markets) ───────────────────
+# One switch. A name stays only when the nightly dump's industry and the
+# opening of the business summary put it in one of these scarce markets.
+SHORTAGE_COL = "Shortage"
+SHORTAGE_HELP = (
+    "Keep companies in a scarce market. Grid equipment: step-up transformer "
+    "demand rose 274% from 2019 to 2025, and large-unit waits run to years. "
+    "Gas turbines: data-center power use has tripled, and makers are booked "
+    "into 2028–2030. Memory and storage: AI data centers are absorbing DRAM, "
+    "HBM, and drive supply, with new capacity not expected until 2029 or 2030. "
+    "Construction trades: homes, infrastructure, and data centers draw on the "
+    "same workers, with a gap near 250,000. Housing: construction has trailed "
+    "demand for years. Home and elder care: home care aides are the largest "
+    "US occupation. Clinical care: more than 30% of active physicians are 60 "
+    "or older, and about 137 million Americans live in mental-health shortage "
+    "areas. Child care: prices have been rising more than twice as fast as "
+    "inflation. Read from the nightly dump."
+)
+_SHORTAGE_CACHE = {}
+_SHORTAGE_SKIP_QT = {"etf", "mutualfund", "index", "cryptocurrency"}
+_GRID_INDS = {
+    "electrical equipment & parts",
+    "specialty industrial machinery",
+}
+_GRID_RE = re.compile(
+    r"\b(?:power transformers?|electrical transformers?|dry[- ]type transformers?|"
+    r"distribution transformers?|step-up transformers?|"
+    r"switchgear|switchboards|busway|substations?|"
+    r"electrical distribution equipment|"
+    r"utility solutions|utility electrical|"
+    r"electrical (?:americas|global|solutions)|"
+    r"grid solutions|critical digital infrastructure|"
+    r"underground networks)\b",
+    re.I,
+)
+_TURB_RE = re.compile(
+    r"\b(?:industrial gas turbines?|"
+    r"gas, nuclear, hydro, and steam)\b",
+    re.I,
+)
+_MEM_RE = re.compile(
+    r"\b(?:dram\b|nand\b|high[- ]bandwidth memory|\bhbm\b|"
+    r"memory and storage|memory products|"
+    r"memory (?:chips|semiconductors|devices|modules)|"
+    r"flash memory|solid[- ]state (?:drives|disks|storage)|"
+    r"hard[- ]disk drives|\bhdd\b|"
+    r"data storage (?:devices|systems|drives|solutions)|"
+    r"nand flash)\b",
+    re.I,
+)
+_MEM_EQUIP = re.compile(
+    r"\b(?:semiconductor equipment|lithography|"
+    r"wafer fabrication equipment|deposition equipment|etch systems)\b",
+    re.I,
+)
+_MEM_INDS = {
+    "semiconductors",
+    "computer hardware",
+    "electronic components",
+    "consumer electronics",
+}
+_TRADE_INDS = {"engineering & construction"}
+_TRADE_RE = re.compile(
+    r"\b(?:specialty contract(?:or|ing)|electrical contractor|"
+    r"mechanical contractor|electrical construction|"
+    r"mechanical construction|mechanical and electrical|"
+    r"electrical and mechanical|"
+    r"utility contractor|infrastructure construction|"
+    r"infrastructure services|construction services|"
+    r"construction and maintenance|"
+    r"installation and maintenance|"
+    r"installation, maintenance|"
+    r"procurement, construction|"
+    r"engineering, procurement|"
+    r"installs integrated electrical|"
+    r"fire and life safety)\b",
+    re.I,
+)
+_TRADE_CONSULT = re.compile(
+    r"\b(?:management consulting|architectural design|"
+    r"professional services firm|staffing agency)\b",
+    re.I,
+)
+_HOME_INDS = {"residential construction"}
+_HOME_RE = re.compile(
+    r"\b(?:homebuilders?|home builders?|homebuilding|"
+    r"single-family|new homes|residential homes|"
+    r"residential communities|factory-built homes|"
+    r"manufactured homes|modular homes)\b",
+    re.I,
+)
+_CHILD_RE = re.compile(
+    r"\b(?:child care|childcare|day ?care|"
+    r"early childhood (?:education|care))\b",
+    re.I,
+)
+_ELDER_RE = re.compile(
+    r"\b(?:home health|home healthcare|in-home (?:care|health)|hospice|"
+    r"senior living|assisted living|skilled nursing|"
+    r"elder care|senior housing|seniors housing|"
+    r"housing for aging|seniors and wellness|"
+    r"home care|for the elderly)\b",
+    re.I,
+)
+_ELDER_INDS = {
+    "medical care facilities",
+    "reit - healthcare facilities",
+    "medical care",
+    "long-term care facilities",
+}
+_CLIN_RE = re.compile(
+    r"\b(?:operates hospitals|acute[- ]care hospitals|hospital operator|"
+    r"general acute care|health systems?|"
+    r"physician (?:services|groups|practices)|"
+    r"healthcare staffing|nurse staffing|locum tenens|"
+    r"behavioral health|psychiatric|"
+    r"kidney dialysis|\bdialysis\b|"
+    r"rehabilitation hospitals|"
+    r"ambulatory surgery|surgical facilities|"
+    r"mental health (?:services|treatment|facilities|clinics)|"
+    r"subspecialty care)\b",
+    re.I,
+)
+_CLIN_SKIP = re.compile(
+    r"\b(?:housekeeping|laundry|linen|dietary service|equipment leasing)\b",
+    re.I,
+)
+_CLIN_INDS = {"medical care facilities"}
+_STAFF_INDS = {"staffing & employment services"}
+_NOT_CARE_INDS = {
+    "drug manufacturers - general",
+    "drug manufacturers - specialty & generic",
+    "biotechnology",
+    "medical devices",
+    "medical instruments & supplies",
+    "diagnostics & research",
+    "health information services",
+    "medical distribution",
+    "healthcare plans",
+    "insurance - life",
+    "insurance - diversified",
+    "insurance - specialty",
+    "insurance - property & casualty",
+    "insurance brokers",
+    "pharmaceutical retailers",
+}
+
+
+def shortage_category(industry: str = "", summary: str = "", name: str = "",
+                      quote_type: str = "") -> str:
+    """Bucket name when the company is in a scarce market, else ''."""
+    qt = (quote_type or "").strip().lower()
+    if qt in _SHORTAGE_SKIP_QT:
+        return ""
+    if re.search(r"\b(?:etf|exchange[- ]traded fund)\b", name or "", re.I):
+        return ""
+    ind = (industry or "").strip().lower()
+    text = summary or ""
+    head = text[:700]
+    open_ = text[:320]
+    lead = f"{name or ''} {head}"
+    if ind in _MEM_INDS and _MEM_RE.search(open_) and not _MEM_EQUIP.search(open_):
+        return "Memory & storage"
+    if ind in {
+        "specialty industrial machinery",
+        "farm & heavy construction machinery",
+    } and _TURB_RE.search(lead):
+        return "Gas turbines"
+    if ind in _GRID_INDS and _GRID_RE.search(open_):
+        military = re.search(r"\bprimarily for military\b", open_, re.I)
+        utility = re.search(
+            r"\b(?:utility|grid|substation|data centers?)\b", lead, re.I)
+        if not military or utility:
+            if not re.search(r"\b(?:machine learning|language model|neural)\b", lead, re.I):
+                return "Grid equipment"
+    if ind in _HOME_INDS and _HOME_RE.search(open_):
+        return "Housing"
+    if _CHILD_RE.search(open_) and ind in {
+        "personal services", "education & training services",
+    }:
+        return "Child care"
+    if ind in _ELDER_INDS and _ELDER_RE.search(open_) and not _CLIN_SKIP.search(open_):
+        return "Home & elder care"
+    hospital = bool(re.search(
+        r"\b(?:operates hospitals|owns, manages, and operates hospitals|"
+        r"operates acute care|general acute care|"
+        r"hospital operations|general hospitals)\b", open_, re.I))
+    if hospital or (
+        ind not in _NOT_CARE_INDS and not _CLIN_SKIP.search(open_) and (
+            (ind in _CLIN_INDS and _CLIN_RE.search(open_))
+            or (ind in _STAFF_INDS and _CLIN_RE.search(open_))
+        )
+    ):
+        return "Clinical care"
+    if (ind in _TRADE_INDS and _TRADE_RE.search(open_)
+            and not _TRADE_CONSULT.search(open_)):
+        return "Construction trades"
+    return ""
+
+
+def shortage_ticker_map() -> dict:
+    """Ticker -> shortage bucket, from the current nightly dump."""
+    try:
+        rows = _keyword_corpus()
+    except Exception as _se:
+        _log_exc("shortage_ticker_map", _se)
+        return {}
+    raw = _dump_records_cache()
+    mt = _KW_CORPUS.get("mt")
+    hit = _SHORTAGE_CACHE.get("hit")
+    if hit and hit[0] == mt:
+        return hit[1]
+    out = {}
+    for row in rows or []:
+        tk = str(row.get("ticker") or "").strip().upper()
+        if not tk:
+            continue
+        rec = (raw or {}).get(tk) or {}
+        an = rec.get("_analyzer") if isinstance(rec.get("_analyzer"), dict) else {}
+        bucket = shortage_category(
+            row.get("industry") or "",
+            row.get("summary") or "",
+            row.get("name") or "",
+            str(an.get("quoteType") or ""),
+        )
+        if bucket:
+            out[tk] = bucket
+    _SHORTAGE_CACHE["hit"] = (mt, out)
+    return out
+
+
+def shortage_tickers() -> set:
+    return set(shortage_ticker_map())
+
+
+def filter_shortages(df, enabled: bool = True, ticker_col: str = "Ticker"):
+    """Keep names in a scarce market and stamp the bucket. No-op when off."""
+    if not enabled or df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return df
+    if ticker_col not in df.columns:
+        return df
+    buckets = shortage_ticker_map()
+    if not buckets:
+        return df
+    tk = df[ticker_col].astype(str).str.strip().str.upper()
+    out = df.loc[tk.isin(buckets)].copy()
+    out[SHORTAGE_COL] = tk.loc[out.index].map(buckets)
+    cols = [c for c in out.columns if c != SHORTAGE_COL]
+    if "Sector" in cols:
+        i = cols.index("Sector") + 1
+    elif ticker_col in cols:
+        i = cols.index(ticker_col) + 1
+    else:
+        i = min(1, len(cols))
+    cols = cols[:i] + [SHORTAGE_COL] + cols[i:]
+    return out[cols].reset_index(drop=True)
 
 
 def filter_that_business(df, enabled: bool = True, ticker_col: str = "Ticker"):
@@ -8255,6 +8514,7 @@ def watchlist_settings_from_state(source: str, state) -> dict:
         elif any(k in state for k in biz_keys):
             put("3 Magic Rules", "Off")
         put("SAFE FROM AI", _wl_setting_yn(state, f"{prefix}_safe_ai"))
+        put("Shortages", _wl_setting_yn(state, f"{prefix}_shortage"))
 
     if src == "TOP20":
         snap = state.get("top20_snap") if isinstance(state.get("top20_snap"), dict) else {}

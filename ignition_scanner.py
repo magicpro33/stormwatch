@@ -2582,6 +2582,13 @@ h1, h2, h3, .stCaption, [data-testid="stCaptionContainer"],
                  "line each day. IGNITING flags fire regardless of this threshold "
                  "when all live conditions confirm at once.",
         )
+        st.toggle(
+            "Shortages",
+            key="ig_shortage",
+            help="Scan only companies in a scarce market: grid equipment, "
+                 "gas turbines, memory and storage, construction trades, "
+                 "housing, home and elder care, clinical care, and child care.",
+        )
         if screener_mode:
             pool_cap = 80
             _saved_pool = int(st.session_state.get("ig_pool_size") or 0)
@@ -2632,20 +2639,44 @@ h1, h2, h3, .stCaption, [data-testid="stCaptionContainer"],
             except Exception as e:
                 st.error(f"Could not load nightly dump: {e}")
                 tickers = []
-        current_watchlist_key = ",".join(sorted(tickers))
-        bar = ig_progress_slot.progress(0.0, text="Scanning…")
+        if st.session_state.get("ig_shortage"):
+            _allow = set()
+            try:
+                import cascade_engine as _ce_sh
+                _allow = _ce_sh.shortage_tickers()
+            except Exception:
+                _allow = set()
+            if not _allow:
+                st.caption("Shortages needs the nightly dump's company descriptions. "
+                           "Nothing was removed.")
+            else:
+                _n0 = len(tickers or [])
+                tickers = [t for t in (tickers or [])
+                           if str(t).strip().upper() in _allow]
+                if not tickers:
+                    st.warning("Shortages kept none of the names on this list.")
+                elif len(tickers) != _n0:
+                    st.caption(
+                        f"Shortages kept {len(tickers)} of {_n0} "
+                        f"{'name' if _n0 == 1 else 'names'}.")
+        if not tickers:
+            ig_progress_slot.empty()
+            results = st.session_state.get("ig_last_results") or []
+        else:
+            current_watchlist_key = ",".join(sorted(tickers))
+            bar = ig_progress_slot.progress(0.0, text="Scanning…")
 
-        def _scan_progress(done, total, last_t):
-            n = max(int(total), 1)
-            bar.progress(min(done / n, 1.0), text=f"Scanning… ({done}/{total})")
+            def _scan_progress(done, total, last_t):
+                n = max(int(total), 1)
+                bar.progress(min(done / n, 1.0), text=f"Scanning… ({done}/{total})")
 
-        _warm_data_chain()
-        results = scan_tickers_parallel(
-            tickers, progress_cb=_scan_progress, quick=bool(screener_mode))
-        ig_progress_slot.empty()
-        st.session_state["ig_last_results"] = results
-        st.session_state["ig_last_scan_time"] = datetime.now().strftime("%H:%M:%S")
-        st.session_state["ig_last_watchlist_key"] = current_watchlist_key
+            _warm_data_chain()
+            results = scan_tickers_parallel(
+                tickers, progress_cb=_scan_progress, quick=bool(screener_mode))
+            ig_progress_slot.empty()
+            st.session_state["ig_last_results"] = results
+            st.session_state["ig_last_scan_time"] = datetime.now().strftime("%H:%M:%S")
+            st.session_state["ig_last_watchlist_key"] = current_watchlist_key
     else:
         results = st.session_state.get("ig_last_results") or []
 
