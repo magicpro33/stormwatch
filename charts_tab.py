@@ -10,6 +10,8 @@ Debt-clock pills: Treasury Debt to the Penny + FRED population, spending,
 interest, and deficit series.
 Foreign holders: Treasury TIC SLT Table 5 (major foreign holders).
 Gold / silver / coins: Yahoo futures and spot (GC=F, SI=F, BTC/ETH/BNB/SOL/XRP).
+Revenue vs mandatory spending: CBO Historical Budget Data (Feb 2026)
+and the February 2026 baseline through fiscal 2036.
 """
 from __future__ import annotations
 
@@ -1081,6 +1083,8 @@ def _css() -> None:
   border-color:color-mix(in srgb,{ACCENT} 45%,#3d6a94) !important}}
 .st-key-ch_d2g,.st-key-ch_debt{{border-left:5px solid {BLUE} !important;border-radius:10px;
   border-color:color-mix(in srgb,{BLUE} 45%,#3d6a94) !important}}
+.st-key-ch_rev{{border-left:5px solid {RED} !important;border-radius:10px;
+  border-color:color-mix(in srgb,{RED} 45%,#3d6a94) !important}}
 .st-key-ch_foreign{{border-left:5px solid {GOLD} !important;border-radius:10px;
   border-color:color-mix(in srgb,{GOLD} 45%,#3d6a94) !important}}
 .ch-trend-h{{text-align:center;font-size:12px;font-weight:800;letter-spacing:.12em;
@@ -1850,6 +1854,196 @@ def _money_flow_chart() -> None:
     _plotly(fig, f"ch_money_flow_{pick}")
 
 
+CBO_HIST_URL = (
+    "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/budget/"
+    "historical_budget/annual_fy_2026-02.csv"
+)
+CBO_TEN_URL = (
+    "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/budget/"
+    "ten_year_budget/annual_fy_2026-02.csv"
+)
+CBO_LONG_URL = (
+    "https://raw.githubusercontent.com/US-CBO/cbo-data/main/data/budget/"
+    "long_term_budget/annual_fy_2026-02.csv"
+)
+# The picture stops at 2036, which is the end of this 10-year baseline.
+CBO_PROJ_END = pd.Timestamp("2036-09-30")
+CBO_PROJ_START = pd.Timestamp("2026-09-30")
+
+
+def _fy_end(token) -> pd.Timestamp:
+    year = int(str(token).replace("FY", "")[:4])
+    return pd.Timestamp(year=year, month=9, day=30)
+
+
+def _cbo_series(df: pd.DataFrame, variable: str) -> pd.Series:
+    sub = df.loc[df["variable"] == variable, ["date", "value"]]
+    if sub.empty:
+        return pd.Series(dtype=float)
+    idx = pd.DatetimeIndex(sub["date"].map(_fy_end))
+    s = pd.Series(pd.to_numeric(sub["value"], errors="coerce").to_numpy(), index=idx)
+    return s[~s.index.duplicated(keep="last")].sort_index().dropna()
+
+
+def _cbo_csv(url: str) -> pd.DataFrame:
+    import io
+    import requests
+    r = requests.get(url, timeout=30, headers={"User-Agent": "MoneyWeather/nerd-hut"})
+    r.raise_for_status()
+    return pd.read_csv(io.StringIO(r.text))
+
+
+@st.cache_data(ttl=6 * 3600, max_entries=1, show_spinner="Loading CBO budget series…")
+def _cbo_revenue_vs_mandatory() -> pd.DataFrame:
+    """Revenue and mandatory spending plus net interest, percent of GDP.
+
+    History is CBO Historical Budget Data, February 2026 (FY1962–FY2025).
+    FY2026–FY2036 is the February 2026 current-law baseline. Mandatory
+    outlays are net of offsetting receipts.
+    """
+    hist = _cbo_csv(CBO_HIST_URL)
+    ten = _cbo_csv(CBO_TEN_URL)
+    long = _cbo_csv(CBO_LONG_URL)
+    revenue = _cbo_series(hist, "rev_total_gdp_share")
+    spend = (_cbo_series(hist, "mand_total_gdp_share")
+             + _cbo_series(hist, "outlays_net_interest_gdp_share"))
+    rev_p = _cbo_series(long, "lt_rev_total_gdp_share")
+    spend_p = (_cbo_series(ten, "proj_outlays_mandatory_gdp_share")
+               + _cbo_series(ten, "proj_outlays_net_interest_gdp_share"))
+    rev_p = rev_p[(rev_p.index >= CBO_PROJ_START) & (rev_p.index <= CBO_PROJ_END)]
+    spend_p = spend_p[(spend_p.index >= CBO_PROJ_START) & (spend_p.index <= CBO_PROJ_END)]
+    revenue = pd.concat([revenue, rev_p])
+    spend = pd.concat([spend, spend_p])
+    revenue = revenue[~revenue.index.duplicated(keep="first")].sort_index()
+    spend = spend[~spend.index.duplicated(keep="first")].sort_index()
+    frame = pd.concat({"revenue": revenue, "spend": spend}, axis=1).dropna()
+    frame["projected"] = frame.index >= CBO_PROJ_START
+    return frame
+
+
+def _revenue_fig(frame: pd.DataFrame):
+    import plotly.graph_objects as go
+
+    rev_c = _vis(SILVER)
+    spend_c = RED
+    fig = go.Figure()
+    actual = frame.loc[~frame["projected"].astype(bool)]
+    future = frame.loc[frame["projected"].astype(bool)]
+    if not actual.empty and not future.empty:
+        future = pd.concat([actual.iloc[[-1]], future])
+
+    def _add(name, col, color, dash, data, legend):
+        if data is None or data.empty:
+            return
+        fig.add_trace(go.Scatter(
+            x=data.index, y=data[col].astype(float),
+            mode="lines",
+            name=name,
+            legendgroup=name,
+            showlegend=legend,
+            line=dict(color=color, width=2.4, dash=dash),
+            hovertemplate=name + " %{y:.1f}% of GDP<extra></extra>",
+        ))
+
+    _add("Federal revenue", "revenue", rev_c, "solid", actual, True)
+    _add("Federal revenue", "revenue", rev_c, "dash", future, actual.empty)
+    _add("Mandatory + net interest", "spend", spend_c, "solid", actual, True)
+    _add("Mandatory + net interest", "spend", spend_c, "dash", future, actual.empty)
+    if not actual.empty and frame["projected"].astype(bool).any():
+        cut = actual.index[-1] + pd.Timedelta(days=120)
+        fig.add_vline(x=cut, line_dash="dot", line_color=DIM, line_width=1)
+        fig.add_annotation(
+            x=cut, y=1.02, yref="paper", text="PROJECTED",
+            showarrow=False, xanchor="left", yanchor="bottom",
+            font=dict(size=10, color=DIM, family="JetBrains Mono, monospace"),
+        )
+    fig.update_layout(
+        height=460,
+        template="plotly_dark",
+        paper_bgcolor=PAPER,
+        plot_bgcolor=NAVY,
+        font=dict(color=INK, family="JetBrains Mono, monospace", size=12),
+        showlegend=True,
+        legend=dict(orientation="h", y=1.14, x=0, font=dict(color=INK, size=12)),
+        margin=dict(l=12, r=12, t=48, b=8),
+        hovermode="x unified",
+        hoverlabel=_hoverlabel(spend_c),
+        xaxis=dict(
+            gridcolor="#1e3a5f", zeroline=False,
+            hoverformat="FY %Y", tickformat="%Y",
+            showspikes=True, spikemode="across", spikesnap="cursor",
+            spikecolor=DIM, spikethickness=1, spikedash="dot",
+        ),
+        yaxis=dict(
+            title="Percent of GDP",
+            gridcolor="#1e3a5f", zeroline=False,
+            ticksuffix="%", rangemode="tozero",
+        ),
+    )
+    return fig
+
+
+def _revenue_vs_mandatory() -> None:
+    _sec("Revenue vs mandatory spending", RED)
+    try:
+        full = _cbo_revenue_vs_mandatory()
+    except Exception:
+        st.error("Could not load the CBO budget series.")
+        return
+    if full is None or full.empty:
+        st.error("Could not load the CBO budget series.")
+        return
+    win_rev, w0, w1, tmin, tmax = _window_state(full["revenue"], "ch_rev_win")
+    frame = full.loc[win_rev.index]
+    actual = full.loc[~full["projected"].astype(bool)]
+    future = full.loc[full["projected"].astype(bool)]
+    a_rev = float(actual["revenue"].iloc[-1])
+    a_spend = float(actual["spend"].iloc[-1])
+    p_rev = float(future["revenue"].iloc[-1]) if not future.empty else None
+    p_spend = float(future["spend"].iloc[-1]) if not future.empty else None
+    a_year = int(actual.index[-1].year)
+    p_year = int(future.index[-1].year) if not future.empty else None
+    a_gap = a_spend - a_rev
+    _metrics([
+        (f"FY{a_year} revenue", f"{a_rev:.1f}%", "actual, percent of GDP", _vis(SILVER)),
+        (f"FY{a_year} mandatory + interest", f"{a_spend:.1f}%",
+         "still under revenue" if a_gap < 0 else "above revenue",
+         GREEN if a_gap < 0 else RED),
+        (f"FY{p_year} revenue" if p_year else "2036 revenue",
+         f"{p_rev:.1f}%" if p_rev is not None else "—",
+         "CBO baseline", _vis(SILVER)),
+        (f"FY{p_year} mandatory + interest" if p_year else "2036 mandatory + interest",
+         f"{p_spend:.1f}%" if p_spend is not None else "—",
+         (f"{p_spend - p_rev:+.1f} pp vs revenue" if p_rev is not None and p_spend is not None else "CBO baseline"),
+         RED if (p_spend or 0) > (p_rev or 0) else GREEN),
+    ])
+    fig = _revenue_fig(frame)
+    if w0 is not None and w1 is not None:
+        fig.add_annotation(
+            text=f"FY{pd.Timestamp(w0).year}  →  FY{pd.Timestamp(w1).year}",
+            xref="paper", yref="paper",
+            x=1, y=1.14, showarrow=False,
+            font=dict(size=12, color=DIM, family="JetBrains Mono, monospace"),
+            xanchor="right", yanchor="bottom",
+        )
+    _plotly(fig, "ch_rev_fig")
+    _window_slider("ch_rev_win", tmin, tmax,
+                   presets=[("20Y", 20), ("50Y", 50), ("All", None)])
+    _html(
+        "<div class='ch-trend-note'>"
+        "Congressional Budget Office, February 2026. Solid lines are "
+        "<a href='https://www.cbo.gov/publication/51134' target='_blank' "
+        "rel='noopener'>Historical Budget Data</a>, fiscal 1962 through "
+        f"fiscal {a_year}. Dashed lines are the current-law baseline in "
+        "<a href='https://www.cbo.gov/publication/61882' target='_blank' "
+        "rel='noopener'>The Budget and Economic Outlook: 2026 to 2036</a>. "
+        "Mandatory spending is net of offsetting receipts, then added to "
+        "net interest. In that baseline the red line moves above revenue "
+        "in fiscal 2027 and is still above it in fiscal 2036."
+        "</div>"
+    )
+
+
 def _render_nerd_body() -> None:
     with st.container(border=True, key="ch_flow"):
         _money_flow_chart()
@@ -1958,6 +2152,9 @@ def _render_nerd_body() -> None:
                 "as those public series go."
                 "</div>"
             )
+
+    with st.container(border=True, key="ch_rev"):
+        _revenue_vs_mandatory()
 
     with st.container(border=True, key="ch_foreign"):
         _foreign_holders(snap)
