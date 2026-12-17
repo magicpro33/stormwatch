@@ -13882,12 +13882,19 @@ with st.container(border=True, key="mw_page"):
                             "ROIC", "F-Score", "Margin", "Earn g", "Rev g",
                             "Price", "Mkt cap",
                         ]
+                        _uv_order = _order_with_cat(_uv_order, _show)
+                        if not _uv_advanced:
+                            _uv_basic_hide = {
+                                "Band", "P/B", "Yield", "P/S", "F-Score",
+                                getattr(ce, "CAT_UP_COL", "▲ Up"),
+                            }
+                            _uv_order = [c for c in _uv_order if c not in _uv_basic_hide]
                         _sel_uv = _hub_df(
                             _uv_styled, width=_DF_WIDTH, hide_index=True,
                             height=_fit_list_height(len(_show)),
                             on_select="rerun", selection_mode="single-row",
                             key="uv_table",
-                            column_order=_order_with_cat(_uv_order, _show),
+                            column_order=_uv_order,
                             column_config=_scan_col_cfgs())
                         st.caption("Tap a row for the chart, cards, and company profile.")
                         st.download_button(
