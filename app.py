@@ -139,6 +139,12 @@ except Exception as _ele:
     elscan, _EL_ERR = None, _ele
 
 try:
+    uvscan = _load_local_mod("value_scan")
+    _UV_ERR = None
+except Exception as _uve:
+    uvscan, _UV_ERR = None, _uve
+
+try:
     _sw = _load_local_mod("storm_watch_tab")
     render_storm_watch_tab = _sw.render_storm_watch_tab
     _SW_ERR = None
@@ -1788,6 +1794,7 @@ _TAB_COLOR = {
     "Key Word Search": "#2DD4BF",
     "Trump Effect": "#A78BFA",
     "Elections": "#FF9B6A",
+    "Undervalued": "#3fbf7f",
     "Help": "#F4F8FF",
     "Market Weather": "#7FD4FF",
     "Cascade Pressure": "#FF8FA3",
@@ -1811,7 +1818,7 @@ _MENU_CAT_COLORS = {
         "TOP20", "Apex Flow", "POC Future", "ShakeOut", "Insider Buying",
         "Insider Winners",
         "Hybrid Screener", "Ignition Scanner", "Key Word Search",
-        "Trump Effect", "Elections")],
+        "Trump Effect", "Elections", "Undervalued")],
     "mw_map": [_TAB_COLOR[k] for k in (
         "Market Weather", "Cascade Pressure", "Cascade Sentinels",
         "Forced Flows", "Cascade Validation Lab", "Guide")],
@@ -7454,6 +7461,7 @@ _IG_FEED_LABELS = {
     "iw": "Insider Winners",
     "te": "Trump Effect",
     "el": "Elections",
+    "uv": "Undervalued",
 }
 
 
@@ -7558,14 +7566,16 @@ _HUB_KEEP_TOGGLES = {
     "ig_all_presets_mode",
     "apex_use_cat", "poc_use_cat", "sw_use_cat",
     "hs_use_cat", "kw_use_cat", "ib_use_cat", "te_use_cat", "top20_use_cat",
-    "el_use_cat",
+    "el_use_cat", "uv_use_cat",
     "apex_safe_ai", "poc_safe_ai", "sw_safe_ai",
     "hs_safe_ai", "kw_safe_ai", "ib_safe_ai", "te_safe_ai", "top20_safe_ai",
-    "el_safe_ai",
+    "el_safe_ai", "uv_safe_ai",
     "apex_thatbiz", "poc_thatbiz", "sw_thatbiz", "hs_thatbiz",
     "kw_thatbiz", "ib_thatbiz", "te_thatbiz", "top20_thatbiz", "el_thatbiz",
+    "uv_thatbiz",
     "apex_shortage", "poc_shortage", "sw_shortage", "hs_shortage",
     "kw_shortage", "ib_shortage", "te_shortage", "top20_shortage", "el_shortage",
+    "uv_shortage",
     "ig_shortage",
     "ib_big_only", "ib_officials",
 }
@@ -9485,6 +9495,19 @@ def _render_scan_hub_help():
             "You want names that have historically worked into a US vote, "
             "not a generic momentum screen.",
             color="#FF9B6A")
+        _help_card(
+            "💎 Undervalued",
+            "Names the nightly dump prices under next year's earnings.",
+            "Value is a 0–100 scale. Most of it is the earnings yield: "
+            "forward EPS divided by the last close, ranked inside the sector. "
+            "Cash yield, price/book, price/sales, the analyst target, "
+            "Piotroski, ROIC, and how far the price sits under the 52-week "
+            "high fill in the rest. A growing business and a normal dividend "
+            "nudge the score up. Heavy debt and falling cash flow nudge it "
+            "down. Catalysts move the score a few points and stay on the row "
+            "as tags. The list is the highest Value names.",
+            "You want a good business the price has not caught up with yet.",
+            color="#3fbf7f")
         return
 
     if sec == "Apex Flow":
@@ -9712,7 +9735,7 @@ _MAIN = ["Scan Hub", "Stock Lookup", "Bull List", "Dividend Calender", "Crypto C
 _HUB = ["TOP20", "Apex Flow", "POC Future", "ShakeOut", "Insider Buying",
         "Insider Winners",
         "Hybrid Screener", "Ignition Scanner", "Key Word Search",
-        "Trump Effect", "Elections"]
+        "Trump Effect", "Elections", "Undervalued"]
 _MAP = ["Market Weather", "Cascade Pressure", "Cascade Sentinels", "Forced Flows",
         "Cascade Validation Lab", "Guide"]
 if st.session_state.get("mw_map") == "Lenses":
@@ -13677,6 +13700,206 @@ with st.container(border=True, key="mw_page"):
                         "Nothing is scored until then.")
 
         _hub_keep_save("el", ("el_",))
+
+
+    # ── 💎 undervalued — cheap vs next year's earnings ───────────────────
+    if _main == "Scan Hub" and _hub == "Undervalued":
+        _hub_title("💎 Undervalued", "#3fbf7f")
+        _hub_keep_restore("uv", ("uv_",))
+        _try_closes_for_scan()
+        if _UV_ERR is not None or uvscan is None:
+            st.error(f"Undervalued tab failed to load: {_UV_ERR}")
+            st.caption("Put value_scan.py next to app.py, then reboot.")
+        else:
+            st.caption(
+                "Value is a 0–100 scale on the nightly dump. The largest "
+                "piece is next year's EPS divided by the last close, ranked "
+                "inside the sector, so a cheap bank is compared with banks "
+                "and a cheap industrial with industrials. Cash flow, book, "
+                "sales, the analyst target, Piotroski, ROIC, and distance "
+                "from the 52-week high make up the rest. Deep is 75 and up. "
+                "Cheap is 62 to 74. Catalysts nudge the score and show on the row.")
+            _hub_sec("1 · Hunt", "#3fbf7f", "how many names, and the size gate")
+            with _hub_pill("uv_mode_box"):
+                _uv_mode = st.radio(
+                    "Mode", ["Basic", "Advanced"], horizontal=True,
+                    key="uv_ui_mode", label_visibility="collapsed",
+                    help="Basic runs the default scan. Advanced shows size gates.")
+                _uv_advanced = _uv_mode == "Advanced"
+                _uv_top, _uv_px, _uv_dv, _uv_mcap = 30, 5.0, 2.0, 300.0
+                if _uv_advanced:
+                    _u1, _u2, _u3, _u4 = st.columns(4)
+                    _uv_top = _u1.selectbox(
+                        "Show top", [20, 30, 50, 100], index=1, key="uv_top")
+                    _uv_px = _u2.number_input(
+                        "Min price $", 1.0, 500.0, 5.0, step=1.0, key="uv_px")
+                    _uv_dv = _u3.number_input(
+                        "Min $ volume (M)", 0.0, 500.0, 2.0, step=1.0,
+                        key="uv_dv",
+                        help="Median daily dollar volume. Keeps names that barely trade off the list.")
+                    _uv_mcap = _u4.number_input(
+                        "Min market cap (M)", 50.0, 20000.0, 300.0, step=50.0,
+                        key="uv_mcap")
+            if "uv_use_cat" not in st.session_state:
+                st.session_state["uv_use_cat"] = True
+            _hub_sec("2 · Catalysts and Filters", "#A78BFA")
+            _uv_cat = _catalysts_section(
+                "uv", cat_color="#A78BFA", pill_key="uv_cat_box")
+            _uv_sig = (int(_uv_top), float(_uv_px), float(_uv_dv),
+                       float(_uv_mcap), bool(_uv_cat))
+            _rank_banner(
+                f"Ranking the top <b>{int(_uv_top)}</b> by "
+                f"<b style='color:#3fbf7f;'>Value</b> on the dump"
+                f"{_rank_filters_html('uv')}.",
+                "#3fbf7f")
+            if st.button("💎 Find undervalued names", type="primary",
+                         key="uv_go", width="stretch"):
+                st.session_state["uv_run"] = True
+                st.session_state.pop("uv_snap", None)
+
+            if st.session_state.get("uv_run"):
+                _usnap = st.session_state.get("uv_snap") or {}
+                if "df" in _usnap and _usnap.get("sig") == _uv_sig:
+                    _udf = _usnap.get("df")
+                    _umeta = _usnap.get("meta") or {}
+                    if _udf is None:
+                        _udf = pd.DataFrame()
+                elif "df" in _usnap:
+                    _udf = _usnap.get("df") if _usnap.get("df") is not None else pd.DataFrame()
+                    _umeta = _usnap.get("meta") or {}
+                    st.info("Gates changed since this list. Hit "
+                            "**Find undervalued names** to refresh.")
+                else:
+                    try:
+                        with st.spinner("Scoring the dump for cheap earnings…"):
+                            _udf, _umeta = uvscan.scan(
+                                min_price=float(_uv_px),
+                                min_dollar_vol=float(_uv_dv) * 1e6,
+                                min_mcap=float(_uv_mcap) * 1e6,
+                                top=int(_uv_top),
+                                with_catalysts=bool(_uv_cat))
+                    except Exception as _ue:
+                        _udf, _umeta = pd.DataFrame(), {}
+                        st.error(f"Scan failed: {_ue}")
+                    st.session_state["uv_snap"] = {
+                        "df": _udf.copy() if isinstance(_udf, pd.DataFrame)
+                        else pd.DataFrame(),
+                        "meta": _umeta or {},
+                        "sig": _uv_sig,
+                    }
+                _umeta = _umeta or {}
+                _uv_fwd = int(_umeta.get("forward") or 0)
+                _uv_trail = int(_umeta.get("trailing") or 0)
+                _uv_scored = int(_umeta.get("scored") or 0)
+                _uv_med = _umeta.get("median_fwd_pe")
+                _uv_med_txt = (f"{_uv_med:.1f}"
+                               if isinstance(_uv_med, (int, float))
+                               and np.isfinite(_uv_med) else "—")
+                _md_html(
+                    f"<div style='background:{_fq_bg()};color:{_fq_ink()};"
+                    f"border:1px solid {_fq_line2()};border-left:5px solid #3fbf7f;"
+                    f"border-radius:10px;padding:10px 14px;margin:8px 0;'>"
+                    f"<b style='color:#3fbf7f'>Value scale</b>"
+                    f" · {_uv_scored:,} names scored"
+                    f" · {_uv_fwd:,} on forward EPS"
+                    f" · {_uv_trail:,} on a cheap trailing P/E"
+                    f"<div style='color:{_fq_muted()};font-size:12px;margin-top:4px'>"
+                    f"Median forward P/E on this list: {_esc(_uv_med_txt)}. "
+                    f"Earnings yield is forward EPS ÷ last close."
+                    f"</div></div>")
+                if _udf is None or (isinstance(_udf, pd.DataFrame) and _udf.empty):
+                    st.warning("No names passed. Lower the market-cap or volume gate.")
+                else:
+                    _show = _udf.copy()
+                    _show = _apply_safe_ai(_show, "uv")
+                    _show = _apply_thatbiz(_show, "uv")
+                    _show = _apply_shortage(_show, "uv")
+                    if _show is None or _show.empty:
+                        st.info(_filter_hid_msg("uv"))
+                    else:
+                        _show = _drop_blank_cols(_show)
+                        _show = _stamp_hs(_with_rank(_show))
+                        _register_scan_list("Undervalued", _show)
+                        _m1, _m2, _m3 = st.columns(3)
+                        _m1.metric("Names", len(_show))
+                        try:
+                            _m2.metric("Top Value", f"{float(_show['Value'].max()):.0f}")
+                        except Exception:
+                            _m2.metric("Top Value", "—")
+                        try:
+                            _m3.metric("Median yield",
+                                       f"{float(_show['Yield'].median()):.1%}")
+                        except Exception:
+                            _m3.metric("Median yield", "—")
+
+                        def _uv_band_css(v):
+                            if v == "Deep":
+                                return "color: #3fbf7f; font-weight: 700"
+                            if v == "Cheap":
+                                return "color: #E8C872; font-weight: 700"
+                            return ""
+
+                        def _uv_value_css(v):
+                            try:
+                                x = float(v)
+                            except (TypeError, ValueError):
+                                return ""
+                            if x >= 75:
+                                return "color: #3fbf7f; font-weight: 700"
+                            if x >= 62:
+                                return "color: #E8C872; font-weight: 700"
+                            return ""
+
+                        _uv_fmt = {k: v for k, v in {
+                            "Value": "{:.0f}",
+                            "Fwd PE": "{:.1f}",
+                            "Yield": "{:.1%}",
+                            "Trail PE": "{:.1f}",
+                            "P/B": "{:.2f}",
+                            "P/S": "{:.2f}",
+                            "Target": "{:+.0%}",
+                            "Off high": "{:.0%}",
+                            "FCF yield": "{:.1%}",
+                            "OE Yield": "{:.1%}",
+                            "ROIC": "{:.1%}",
+                            "F-Score": "{:.0f}",
+                            "Margin": "{:.1%}",
+                            "Earn g": "{:+.0%}",
+                            "Rev g": "{:+.0%}",
+                            "Price": "${:,.2f}",
+                            "Mkt cap": "${:,.0f}",
+                        }.items() if k in _show.columns}
+                        _uv_styled = _style_health_setup(
+                            _show.style.format(_uv_fmt, na_rep="—"))
+                        if "Value" in _show.columns:
+                            _uv_styled = _uv_styled.map(_uv_value_css, subset=["Value"])
+                        if "Band" in _show.columns:
+                            _uv_styled = _uv_styled.map(_uv_band_css, subset=["Band"])
+                        _uv_order = [
+                            "#", "Ticker", "Sector", "Value", "Band",
+                            "Fwd PE", "Yield", "Trail PE", "P/B", "P/S",
+                            "Target", "Off high", "FCF yield", "OE Yield",
+                            "ROIC", "F-Score", "Margin", "Earn g", "Rev g",
+                            "Price", "Mkt cap",
+                        ]
+                        _sel_uv = _hub_df(
+                            _uv_styled, width=_DF_WIDTH, hide_index=True,
+                            height=_fit_list_height(len(_show)),
+                            on_select="rerun", selection_mode="single-row",
+                            key="uv_table",
+                            column_order=_order_with_cat(_uv_order, _show),
+                            column_config=_scan_col_cfgs())
+                        st.caption("Tap a row for the chart, cards, and company profile.")
+                        st.download_button(
+                            "⬇ Download CSV", _show.to_csv(index=False),
+                            "undervalued.csv", "text/csv", key="uv_csv")
+                        _scan_hub_pick_and_show(
+                            _sel_uv, _show, "uv_inline", "uvaz",
+                            source="Undervalued")
+            else:
+                st.info("Hit **Find undervalued names** to score the dump. "
+                        "Nothing runs until then.")
+        _hub_keep_save("uv", ("uv_",))
 
 
     # ── ❓ scan hub help ─────────────────────────────────────────────────

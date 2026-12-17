@@ -2323,6 +2323,22 @@ SCAN_COL_HELP = {
     "MarketCap": "Dump market capitalization.",
     "ROIC": "Return on invested capital. 15%+ often marks a durable moat.",
     "OE Yield": "Owner-earnings yield — cash generated relative to price.",
+    "Value": "0–100 undervalued scale. Higher means the last close is cheaper versus next year's earnings, after cash, book, sales, the analyst target, quality, and distance from the 52-week high.",
+    "Band": "Deep is 75 or higher. Cheap is 62 to 74. Mild is the rest of this list.",
+    "Fwd PE": "Last close divided by next year's EPS from the nightly dump.",
+    "Yield": "Earnings yield on this row. Forward EPS divided by the last close, or one over a cheap trailing P/E when the forward estimate is missing.",
+    "Basis": "Forward uses next year's EPS. Trailing uses a cheap trailing P/E because no usable forward estimate was on the dump.",
+    "Trail PE": "Trailing price / earnings from the nightly dump.",
+    "P/B": "Price / book. Lower is cheaper. Blank outside 0.15 to 15.",
+    "P/S": "Price / sales. Counts in the score when profit margin is positive.",
+    "Target": "Analyst mean target versus the last close. Positive means the target is above the price.",
+    "Off high": "How far the last close sits under the 52-week high.",
+    "FCF yield": "Free cash flow divided by market cap.",
+    "F-Score": "Piotroski 9-point score from the nightly dump.",
+    "Margin": "Profit margin from the nightly dump.",
+    "Earn g": "Year-over-year earnings growth from the nightly dump.",
+    "Rev g": "Year-over-year revenue growth from the nightly dump.",
+    "Mkt cap": "Market cap from the nightly dump.",
     "ROIC Trend": "Year-over-year change in ROIC. Positive = the moat is widening.",
     "RevGrowth": "Year-over-year revenue growth from the nightly dump.",
     "RevenueGrowth": "Year-over-year revenue growth from the nightly dump.",
@@ -8609,6 +8625,12 @@ def watchlist_settings_from_state(source: str, state) -> dict:
         put("Phrase", state.get("te_query"))
         put("Mode", state.get("te_mode"))
         cats("te")
+    elif src == "Undervalued":
+        put("How many", state.get("uv_top"))
+        put("Min price", state.get("uv_px"))
+        put("Min $ volume (M)", state.get("uv_dv"))
+        put("Min market cap (M)", state.get("uv_mcap"))
+        cats("uv")
     return out
 
 
