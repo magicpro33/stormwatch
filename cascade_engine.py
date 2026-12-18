@@ -6975,17 +6975,32 @@ def clean_setup_trend_of(close, high=None, low=None, volume=None) -> str:
     return str(pack.get("trend") or "")
 
 
-def clean_setup_trends(tickers) -> dict:
-    """▲ Bull / ▼ Bear / — Mixed labels keyed by ticker, from dump OHLCV."""
+def clean_setup_trends(tickers, prices=None) -> dict:
+    """▲ Bull / ▼ Bear / — Mixed labels keyed by ticker.
+
+    Uses the same bars as the Stock Lookup chart: dump sessions that have a
+    close, then today's live print when ``prices`` has one. A missing price
+    leaves the dump close in place.
+    """
     labels = {"bull": "▲ Bull", "bear": "▼ Bear", "mixed": "— Mixed"}
     out = {}
     wanted = [str(t).strip().upper() for t in (tickers or []) if str(t).strip()]
     if not wanted:
         return out
+    quotes = {}
+    for k, v in (prices or {}).items():
+        try:
+            px = float(v)
+        except (TypeError, ValueError):
+            continue
+        if np.isfinite(px) and px > 0:
+            quotes[str(k).strip().upper()] = px
     try:
-        panel, tks, *_rest = load_dump_panel()
+        panel, tks, _secs, _mdv, dts = load_dump_panel()
         C, H, L, V = panel["c"], panel["h"], panel["l"], panel["v"]
+        O = panel["o"] if "o" in panel else C
         imap = _tick_ix_map(tks)
+        dates = pd.DatetimeIndex(dts)
     except Exception as e:
         _log_exc("clean_setup_trends.panel", e)
         return {t: "—" for t in wanted}
@@ -6995,11 +7010,26 @@ def clean_setup_trends(tickers) -> dict:
             out[t] = "—"
             continue
         try:
+            c = np.asarray(C[:, j], dtype=float)
+            ok = np.isfinite(c)
+            if int(ok.sum()) < 40:
+                out[t] = "—"
+                continue
+            df = pd.DataFrame({
+                "Open": np.asarray(O[:, j], dtype=float)[ok],
+                "High": np.asarray(H[:, j], dtype=float)[ok],
+                "Low": np.asarray(L[:, j], dtype=float)[ok],
+                "Close": c[ok],
+                "Volume": np.asarray(V[:, j], dtype=float)[ok],
+            }, index=dates[ok])
+            px = quotes.get(t)
+            if px is not None:
+                df = apply_live_last(df, px)
             key = clean_setup_trend_of(
-                np.asarray(C[:, j], dtype=float),
-                high=np.asarray(H[:, j], dtype=float),
-                low=np.asarray(L[:, j], dtype=float),
-                volume=np.asarray(V[:, j], dtype=float))
+                df["Close"].to_numpy(dtype=float),
+                high=df["High"].to_numpy(dtype=float),
+                low=df["Low"].to_numpy(dtype=float),
+                volume=df["Volume"].to_numpy(dtype=float))
         except Exception:
             key = ""
         out[t] = labels.get(key, "—")

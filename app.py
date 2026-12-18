@@ -7320,24 +7320,31 @@ def _render_scan_hub_detail(tk: str, state_key: str, az_prefix: str,
     if not tk:
         return
     st.divider()
-    render_ticker_analysis(tk, closes, state_key=state_key, closable=closable)
-    try:
-        _sec = ""
-        try:
-            _sec = str((ce.dump_fundamentals(tk) or {}).get("Sector") or "")
-        except Exception:
-            _sec = ""
-        _render_signed_catalysts(tk, _sec, notes=False)
-    except Exception as _cse:
-        st.caption(f"Catalyst signals unavailable: {_cse}")
-    try:
-        _render_lookup_news(tk)
-    except Exception as _nse:
-        st.caption(f"News unavailable: {_nse}")
     try:
         _hinfo, _hhist, _heh, _hef = _analyzer(tk, asof)
     except Exception:
         _hinfo, _hhist, _heh, _hef = {}, None, None, None
+    _hs = {"alpaca": "Alpaca history (live)", "yahoo": "Yahoo history",
+           "dump": "nightly dump"}.get((_hinfo or {}).get("_hist_source"),
+                                       (_hinfo or {}).get("_hist_source"))
+    _df = _hhist if _hhist is not None and not getattr(_hhist, "empty", True) else None
+    render_ticker_analysis(tk, closes, state_key=state_key, closable=closable,
+                           df=_df, src_label=_hs, info=_hinfo or None)
+    try:
+        _sec = str((_hinfo or {}).get("sector") or "")
+        if not _sec:
+            try:
+                _sec = str((ce.dump_fundamentals(tk) or {}).get("Sector") or "")
+            except Exception:
+                _sec = ""
+        _render_signed_catalysts(tk, _sec, notes=False)
+    except Exception as _cse:
+        st.caption(f"Catalyst signals unavailable: {_cse}")
+    try:
+        _render_lookup_news(tk, str((_hinfo or {}).get("shortName")
+                                    or (_hinfo or {}).get("longName") or ""))
+    except Exception as _nse:
+        st.caption(f"News unavailable: {_nse}")
     try:
         render_ignition_analyzer(
             tk, closes, key_prefix=az_prefix,
@@ -13819,6 +13826,18 @@ with st.container(border=True, key="mw_page"):
                     else:
                         _show = _drop_blank_cols(_show)
                         _show = _stamp_hs(_with_rank(_show))
+                        # Same tape the Stock Lookup chart votes on: dump
+                        # sessions plus today's live print. The stamp above
+                        # is the dump close only, which flips on the last bar.
+                        try:
+                            _cs_col = getattr(ce, "SETUP_COL", "Clean Setup")
+                            _uv_tks = [str(t).strip().upper()
+                                       for t in _show["Ticker"].tolist()]
+                            _uv_px, _ = _live_quotes(tuple(_uv_tks), _px_nonce())
+                            _uv_cs = ce.clean_setup_trends(_uv_tks, prices=_uv_px)
+                            _show[_cs_col] = [_uv_cs.get(t, "—") for t in _uv_tks]
+                        except Exception as _cse:
+                            log_exc("undervalued_clean_setup", _cse)
                         _register_scan_list("Undervalued", _show)
                         _m1, _m2, _m3 = st.columns(3)
                         _m1.metric("Names", len(_show))
