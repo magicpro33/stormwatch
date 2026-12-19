@@ -20,20 +20,37 @@ import importlib.util
 import sys
 
 
+_LOCAL_MOD_MTIME = {}
+
+
 def _load_local_mod(name: str):
     """Load a sibling .py from disk, even inside the frozen desktop EXE.
 
     PyInstaller bakes hiddenimports into the EXE. Copying a newer
     cascade_engine.py next to app.py does nothing unless we bind the
     file ourselves — otherwise the EXE keeps the old ENGINE_VERSION.
+
+    On the website the same file is reused until its timestamp changes.
+    Reloading it on every click wiped the in-memory dump cache.
     """
     here = os.path.dirname(os.path.abspath(__file__))
     path = os.path.join(here, f"{name}.py")
+    frozen = bool(getattr(sys, "frozen", False))
     if os.path.isfile(path):
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = None
+        cached = sys.modules.get(name)
+        if (not frozen and cached is not None and mtime is not None
+                and _LOCAL_MOD_MTIME.get(name) == mtime):
+            return cached
         spec = importlib.util.spec_from_file_location(name, path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[name] = mod
         spec.loader.exec_module(mod)
+        if mtime is not None:
+            _LOCAL_MOD_MTIME[name] = mtime
         return mod
     return importlib.import_module(name)
 
@@ -2420,7 +2437,7 @@ with _ht:
                     _new_dump = ce.refresh_dump(force=True)
                 except Exception as _de:
                     log_exc("hdr_load_dump", _de)
-                st.cache_data.clear()
+                st.session_state["_mw_clear_dump"] = True
             if _new_dump is not None:
                 try:
                     st.toast(f"Dump loaded · as of {pd.Timestamp(_new_dump).date()}")
@@ -2484,6 +2501,30 @@ def _run_memo() -> dict:
         box = {"hist": None, "pressure": None}
         ce._run_memo = box
     return box
+
+
+def _clear_fn_cache(*fns) -> None:
+    """Drop specific Streamlit caches. A full clear throws away every scan."""
+    for fn in fns:
+        clear = getattr(fn, "clear", None)
+        if callable(clear):
+            try:
+                clear()
+            except Exception:
+                pass
+
+
+def _clear_dump_caches() -> None:
+    _clear_fn_cache(
+        _followers, _drivers, _wl_health_map, _wl_cs_trend_map, _scan_earn_map,
+        _sector_flow, _hot_sectors, _mega_scan, _felix_scan, _forecast_scan,
+        _forecast_all, _news_tags, _keyword_scan, _insider_buy_scan,
+        _insider_win_board, _macro_sim_bundle,
+    )
+
+
+def _clear_history_caches() -> None:
+    _clear_fn_cache(_edges, _mega_scan, _forecast_scan, _forecast_all, _macro_advice)
 
 
 def _drop_run_memo() -> None:
@@ -2591,12 +2632,13 @@ def _wl_health_map(tks: tuple, ver: str = "v1"):
     return fn(list(tks)) or {}
 
 
-@st.cache_data(ttl=1800, max_entries=4, show_spinner=False)
-def _wl_cs_trend_map(tks: tuple, ver: str = "v1"):
-    """Clean Setup bull/bear/mixed for each watchlist ticker, from dump closes."""
+@st.cache_data(ttl=25, max_entries=8, show_spinner=False)
+def _wl_cs_trend_map(tks: tuple, ver: str = "v2", prices: tuple = ()):
+    """Clean Setup for each ticker, on the same bars as the lookup chart."""
     fn = getattr(ce, "clean_setup_trends", None)
     if callable(fn):
-        return fn(list(tks or ())) or {}
+        px = {str(k).upper(): v for k, v in (prices or ())}
+        return fn(list(tks or ()), prices=px or None) or {}
     out = {}
     for raw in tks or ():
         t = str(raw).strip().upper()
@@ -2612,7 +2654,7 @@ def _wl_cs_trend_map(tks: tuple, ver: str = "v1"):
     return out
 
 
-@st.cache_data(ttl=1800, max_entries=24,
+@st.cache_data(ttl=1800, max_entries=96,
                show_spinner="Running the full analyzer chain (Alpaca → Yahoo → dump)…")
 def _analyzer(tk: str, asof: str, ver: str = ce.ENGINE_VERSION, eps_ver: str = "v7"):
     return ce.fetch_analyzer(tk)
@@ -3290,7 +3332,7 @@ def _macro_sim_bundle(asof: str, wl_key: str, live_regime: str):
     return ce.macro_sim_bundle(watchlist=wl, live_regime=live_regime, top=20)
 
 
-@st.cache_data(ttl=300, max_entries=1, show_spinner="📡 Reading live WTI, Fed funds, 10Y and DXY…")
+@st.cache_data(ttl=1800, max_entries=1, show_spinner="📡 Reading live WTI, Fed funds, 10Y and DXY…")
 def _macro_live_prints():
     return ce.macro_live_prints()
 
@@ -3435,6 +3477,10 @@ def _forecast_all(asof: str, regime=None, hot_only: int = 0,
 def _news_tags(tickers: tuple, sectors_json: str):
     import json as _json
     return ce.news_catalysts(list(tickers), _json.loads(sectors_json))
+
+
+if st.session_state.pop("_mw_clear_dump", False):
+    _clear_dump_caches()
 
 
 
@@ -7320,29 +7366,26 @@ def _render_scan_hub_detail(tk: str, state_key: str, az_prefix: str,
     if not tk:
         return
     st.divider()
+    _dump_info = {}
+    try:
+        _dump_info = dict(ce.dump_fundamentals(tk) or {})
+    except Exception:
+        _dump_info = {}
+    render_ticker_analysis(tk, closes, state_key=state_key, closable=closable,
+                           info=_dump_info)
     try:
         _hinfo, _hhist, _heh, _hef = _analyzer(tk, asof)
     except Exception:
         _hinfo, _hhist, _heh, _hef = {}, None, None, None
-    _hs = {"alpaca": "Alpaca history (live)", "yahoo": "Yahoo history",
-           "dump": "nightly dump"}.get((_hinfo or {}).get("_hist_source"),
-                                       (_hinfo or {}).get("_hist_source"))
-    _df = _hhist if _hhist is not None and not getattr(_hhist, "empty", True) else None
-    render_ticker_analysis(tk, closes, state_key=state_key, closable=closable,
-                           df=_df, src_label=_hs, info=_hinfo or None)
     try:
-        _sec = str((_hinfo or {}).get("sector") or "")
-        if not _sec:
-            try:
-                _sec = str((ce.dump_fundamentals(tk) or {}).get("Sector") or "")
-            except Exception:
-                _sec = ""
+        _sec = str((_hinfo or {}).get("sector") or _dump_info.get("Sector") or "")
         _render_signed_catalysts(tk, _sec, notes=False)
     except Exception as _cse:
         st.caption(f"Catalyst signals unavailable: {_cse}")
     try:
         _render_lookup_news(tk, str((_hinfo or {}).get("shortName")
-                                    or (_hinfo or {}).get("longName") or ""))
+                                    or (_hinfo or {}).get("longName")
+                                    or _dump_info.get("shortName") or ""))
     except Exception as _nse:
         st.caption(f"News unavailable: {_nse}")
     try:
@@ -8475,7 +8518,16 @@ def _stamp_hs(df):
             except Exception:
                 hmap = None
             try:
-                smap = _wl_cs_trend_map(tks, "v1") or {}
+                _px_pairs = ()
+                try:
+                    _live_px, _ = _live_quotes(tks, _px_nonce())
+                    _px_pairs = tuple(sorted(
+                        (str(k).upper(), round(float(v), 4))
+                        for k, v in (_live_px or {}).items()
+                        if v is not None))
+                except Exception:
+                    _px_pairs = ()
+                smap = _wl_cs_trend_map(tks, "v2", _px_pairs) or {}
             except Exception:
                 smap = None
             try:
@@ -9706,7 +9758,7 @@ def _require_closes():
         st.error(f"Could not load market history: {e}")
         if st.button("🔄 Retry download", type="primary", key="hist_retry_err"):
             _drop_run_memo()
-            st.cache_data.clear()
+            _clear_history_caches()
             st.rerun()
         st.stop()
     if c is None or c.empty or c.dropna(how="all").empty:
@@ -9715,7 +9767,7 @@ def _require_closes():
                  "minute or two and the download is cached once it succeeds.")
         if st.button("🔄 Retry download", type="primary", key="hist_retry_empty"):
             _drop_run_memo()
-            st.cache_data.clear()
+            _clear_history_caches()
             st.rerun()
         st.caption("The Cascade Map needs this node history. Dump scanners "
                    "(Scan Hub) and Stock Lookup can still run from the nightly dump "
@@ -9868,16 +9920,36 @@ def _cascade_idle_note():
 
 
 def _try_closes_for_scan():
-    """Dump scanners keep working when Alpaca/Yahoo node history is down."""
-    c, a = _try_closes()
-    if not a:
-        a = _dump_asof_key()
-    if c is None or getattr(c, "empty", False):
-        st.caption(
-            "Live node history is offline. Dump-based scans still run. "
-            "Macro lens and auto-regime stay off until Alpaca or Yahoo recover."
-        )
-    return c, a
+    """Dump scanners use the nightly dump date. Node history loads only
+    when a macro lens or the cascade map asks for it."""
+    return closes, _dump_asof_key()
+
+
+def _lens_wants_nodes(prefix: str) -> bool:
+    """True when this scanner's lens needs live node prices or the gauge."""
+    if st.session_state.get(f"{prefix}_advice_on"):
+        return True
+    if prefix == "top20" and st.session_state.get("macro_advice_on"):
+        return True
+    label = str(st.session_state.get(f"{prefix}_lens") or "")
+    if not label:
+        return False
+    return not label.startswith("🚫")
+
+
+def _scan_macro_inputs(prefix: str, method_macro: bool = False):
+    """Load node history and the pressure gauge only for an active macro read."""
+    if method_macro or _lens_wants_nodes(prefix):
+        c, a = _try_closes()
+        if not a:
+            a = _dump_asof_key()
+        if c is None or getattr(c, "empty", False):
+            st.caption(
+                "Live node history is offline. Dump-based scans still run. "
+                "Macro lens and auto-regime stay off until Alpaca or Yahoo recover."
+            )
+        return c, a, _gauge()
+    return closes, _dump_asof_key(), None
 
 
 def _where_money_went(asof, lookback, offset, label, hot_now=None):
@@ -10004,22 +10076,19 @@ def _stock_lookup_watchlist(closes, asof):
         _cur = ",".join(sorted(
             str(w.get("ticker") or "").strip().upper()
             for w in wl if isinstance(w, dict) and w.get("ticker")))
-        _pack = ce.watchlist_pack(wl) if wl and hasattr(ce, "watchlist_pack") else ""
         _old_wl, _old_pack = _wl_qp("wl"), _wl_qp("wld")
-        _sig = _cur + "\n" + _pack
-        if st.session_state.get("_wl_url_sig") == _sig:
+        _sig = _cur
+        if st.session_state.get("_wl_url_sig") == _sig and not _old_pack:
             pass
         elif not wl and not _load_ok and (_old_wl or _old_pack):
             pass
-        elif _cur != _old_wl or (_pack and _pack != _old_pack) or (not _cur and (_old_wl or _old_pack)):
+        elif _cur != _old_wl or _old_pack or (not _cur and _old_wl):
             if _cur:
                 st.query_params["wl"] = _cur
-                if _pack:
-                    st.query_params["wld"] = _pack
-            else:
-                for _k in ("wl", "wld"):
-                    if _k in st.query_params:
-                        del st.query_params[_k]
+            elif "wl" in st.query_params:
+                del st.query_params["wl"]
+            if "wld" in st.query_params:
+                del st.query_params["wld"]
             st.session_state["_wl_url_sig"] = _sig
     except Exception:
         pass
@@ -10374,7 +10443,8 @@ with st.container(border=True, key="mw_page"):
                 except Exception as _rd:
                     log_exc("refresh_dump", _rd)
                 _drop_run_memo()
-                st.cache_data.clear()
+                _clear_history_caches()
+                _clear_dump_caches()
                 st.session_state["_wl_px_nonce"] = int(
                     st.session_state.get("_wl_px_nonce", 0)) + 1
             if _new_dump is not None:
@@ -11203,8 +11273,12 @@ with st.container(border=True, key="mw_page"):
     if _main == "Scan Hub" and _hub == "ShakeOut":
         _hub_title("🌩 ShakeOut", "#FF8FA3")
         _hub_keep_restore("sw", ("sw_",))
-        closes, asof = _try_closes_for_scan()
-        GAUGE = _gauge()
+        if (st.session_state.get("sw_ui_mode") == "Advanced"
+                and _lens_wants_nodes("sw")):
+            closes, asof, GAUGE = _scan_macro_inputs("sw")
+        else:
+            closes, asof = _try_closes_for_scan()
+            GAUGE = None
         if _SW_ERR is not None or render_storm_watch_tab is None:
             st.error(f"Shakeout tab failed to load: {_SW_ERR}")
             st.caption("Put storm_watch_tab.py and storm_watch_engine.py next to app.py, then reboot.")
@@ -11655,8 +11729,8 @@ with st.container(border=True, key="mw_page"):
     # ── 🏆 top 20 mega screener ──────────────────────────────────────────
     if _main == "Scan Hub" and _hub == "TOP20":
         _hub_keep_restore("top20", ("top20_", "t20_", "forecast_all_toggle"))
-        closes, asof = _try_closes_for_scan()
-        GAUGE = _gauge()
+        _t20_macro = "macro only" in str(st.session_state.get("top20_method") or "")
+        closes, asof, GAUGE = _scan_macro_inputs("top20", method_macro=_t20_macro)
         _t20_css()
         _t20_title("🏆 Top 20 Scanner")
         _t20_box("One Screener, four brains + macro lenses — scored across "
@@ -11721,11 +11795,7 @@ with st.container(border=True, key="mw_page"):
                     _all_secs = _apex_sector_list(asof)
                 except Exception:
                     _all_secs = []
-                _hs_now = []
-                try:
-                    _hs_now = _hot_sectors(asof, 5, _t_lb, _t_off, dump_asof=_dump_asof_key())
-                except Exception:
-                    _hs_now = []
+                _hs_now = list(st.session_state.get("_top20_hot_shown") or [])
                 _hs1, _hs2 = st.columns([1, 2], gap="medium")
                 if _hs1.button("🔥 Use today's hot sectors", key="top20_hot_btn",
                                width="stretch",
@@ -11735,6 +11805,7 @@ with st.container(border=True, key="mw_page"):
                         _hot = _hot_sectors(asof, 5, _t_lb, _t_off, dump_asof=_dump_asof_key())
                         if _hot:
                             st.session_state["_top20_sectors_pending"] = _hot
+                            st.session_state["_top20_hot_shown"] = list(_hot)
                             st.rerun()
                     except Exception as _he:
                         st.caption(f"Hot sectors unavailable: {_he}")
@@ -11754,7 +11825,11 @@ with st.container(border=True, key="mw_page"):
                                             "cascade score. Turn off for a pure ranking.")
                 if _sec_filter:
                     _tf2.caption(f"Scanning {len(_sec_filter)} of {len(_all_secs)} sectors.")
-                _where_money_went(asof, _t_lb, _t_off, _t_lbl, _hs_now)
+                if st.session_state.get("t20_show_flow"):
+                    _where_money_went(asof, _t_lb, _t_off, _t_lbl, _hs_now)
+                elif st.button("Show where the money went", key="t20_flow_btn"):
+                    st.session_state["t20_show_flow"] = True
+                    st.rerun()
         if _method == "felix":
             _use_flow = False
             _sec_filter = None
@@ -12263,8 +12338,12 @@ with st.container(border=True, key="mw_page"):
     if _main == "Scan Hub" and _hub == "Apex Flow":
         _hub_title("⚡ Apex Flow", "#7FD4FF")
         _hub_keep_restore("apex", ("apex_",))
-        closes, asof = _try_closes_for_scan()
-        GAUGE = _gauge()
+        if (st.session_state.get("apex_ui_mode") == "Advanced"
+                and _lens_wants_nodes("apex")):
+            closes, asof, GAUGE = _scan_macro_inputs("apex")
+        else:
+            closes, asof = _try_closes_for_scan()
+            GAUGE = None
         if _APEX_ERR:
             # NOTE: never st.stop() inside a tab — Streamlit halts the WHOLE script,
             # so Pressure / Sentinels / Forced Flows / Validation Lab / Guide would
@@ -12624,7 +12703,11 @@ with st.container(border=True, key="mw_page"):
                 with open(_sim_path, encoding="utf-8") as _f:
                     _sim_html = _f.read()
                 _mw = {}
-                if hasattr(ce, "macro_sim_bundle"):
+                _want_ranks = st.checkbox(
+                    "Score the dump Top 20 and watchlist for every scenario",
+                    key="macro_sim_ranks",
+                    help="Off until you ask. The simulator itself still runs.")
+                if _want_ranks and hasattr(ce, "macro_sim_bundle"):
                     try:
                         _wl = ce.watchlist_load()
                         _live_reg = str((_reg_live or {}).get("regime") or "base")
@@ -12776,8 +12859,12 @@ with st.container(border=True, key="mw_page"):
     if _main == "Scan Hub" and _hub == "POC Future":
         _hub_title("🎯 POC Future", "#6EE7B7", tagline="Point of Control")
         _hub_keep_restore("poc", ("poc_",))
-        closes, asof = _try_closes_for_scan()
-        GAUGE = _gauge()
+        if (st.session_state.get("poc_ui_mode") == "Advanced"
+                and _lens_wants_nodes("poc")):
+            closes, asof, GAUGE = _scan_macro_inputs("poc")
+        else:
+            closes, asof = _try_closes_for_scan()
+            GAUGE = None
         if _POC_ERR:
             st.error(f"⚠️ **poc_future.py missing** — {_POC_ERR}. Push it alongside "
                      "app.py, cascade_engine.py and apex_flow.py, then reboot. "
@@ -13826,18 +13913,6 @@ with st.container(border=True, key="mw_page"):
                     else:
                         _show = _drop_blank_cols(_show)
                         _show = _stamp_hs(_with_rank(_show))
-                        # Same tape the Stock Lookup chart votes on: dump
-                        # sessions plus today's live print. The stamp above
-                        # is the dump close only, which flips on the last bar.
-                        try:
-                            _cs_col = getattr(ce, "SETUP_COL", "Clean Setup")
-                            _uv_tks = [str(t).strip().upper()
-                                       for t in _show["Ticker"].tolist()]
-                            _uv_px, _ = _live_quotes(tuple(_uv_tks), _px_nonce())
-                            _uv_cs = ce.clean_setup_trends(_uv_tks, prices=_uv_px)
-                            _show[_cs_col] = [_uv_cs.get(t, "—") for t in _uv_tks]
-                        except Exception as _cse:
-                            log_exc("undervalued_clean_setup", _cse)
                         _register_scan_list("Undervalued", _show)
                         _m1, _m2, _m3 = st.columns(3)
                         _m1.metric("Names", len(_show))
@@ -14891,20 +14966,18 @@ _embed_html(
     });
     root.__mwTrackObs.observe(doc.documentElement, {
       subtree: true, childList: true, attributes: true,
-      attributeFilter: ["class", "style", "data-selected", "aria-checked", "aria-pressed", "aria-selected"]
+      attributeFilter: ["data-selected", "aria-checked", "aria-pressed", "aria-selected"]
     });
   }
   root.__mwSliderTick = tickSliders;
-  if (!root.__mwSliderRAF) {
-    root.__mwSliderRAF = true;
-    root.requestAnimationFrame(function loop() {
+  if (!root.__mwSliderHook) {
+    root.__mwSliderHook = true;
+    var bumpSliders = function () {
       try { if (root.__mwSliderTick) root.__mwSliderTick(); } catch (e) {}
-      root.requestAnimationFrame(loop);
-    });
-  }
-  if (!root.__mwMoneyGreen) {
-    root.__mwMoneyGreen = true;
-    root.setInterval(function () { if (root.__mwPaint) root.__mwPaint(); }, 50);
+    };
+    doc.addEventListener("input", bumpSliders, true);
+    doc.addEventListener("pointerup", bumpSliders, true);
+    doc.addEventListener("keyup", bumpSliders, true);
   }
 })();
 </script>""",

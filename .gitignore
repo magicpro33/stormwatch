@@ -12,7 +12,9 @@ data/bull_list.json
 data/earnings_calendar.json
 data/history.parquet
 data/*.npz
+!data/dump_panel_v5.npz
 data/*.npz.sha256
+!data/dump_panel_v5.npz.sha256
 data/stock_data.json.gz
 data/fred_*.csv
 data/llama_stables.json

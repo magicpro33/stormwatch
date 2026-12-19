@@ -11292,8 +11292,13 @@ IGNITION_CAT_LABELS = {
 BIMODAL_LABEL = "🔶 BIMODAL"
 
 
+_NEWS_DETAIL_CACHE = {}
+_NEWS_DETAIL_TTL = 6 * 3600
+
+
 def news_catalyst_detail(tickers: list, sectors: dict | None = None) -> dict:
     """Per-ticker Ignition news tags + filtered (sector/threshold) hits."""
+    import time as _time
     os.environ.setdefault("YF_DISABLE_CURL_CFFI", "1")
     sectors = sectors or {}
     out = {}
@@ -11303,9 +11308,17 @@ def news_catalyst_detail(tickers: list, sectors: dict | None = None) -> dict:
         import yfinance as yf
     except Exception:
         return out
+    now = _time.monotonic()
     for raw in tickers:
         tk = str(raw or "").strip().upper()
         if not tk:
+            continue
+        _sec_key = str(sectors.get(tk) or sectors.get(raw) or "")
+        _ck = (tk, _sec_key)
+        hit = _NEWS_DETAIL_CACHE.get(_ck)
+        if hit and (now - hit[0]) < _NEWS_DETAIL_TTL:
+            if hit[1]:
+                out[tk] = hit[1]
             continue
         if _yahoo_cooling():
             break
@@ -11328,8 +11341,10 @@ def news_catalyst_detail(tickers: list, sectors: dict | None = None) -> dict:
                 on.append(ctype)
             else:
                 filtered.append(ctype)
-        if on or filtered:
-            out[tk] = {"on": on, "filtered": filtered}
+        detail = {"on": on, "filtered": filtered} if (on or filtered) else None
+        _NEWS_DETAIL_CACHE[_ck] = (now, detail)
+        if detail:
+            out[tk] = detail
     return out
 
 
