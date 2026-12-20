@@ -5381,7 +5381,8 @@ def render_hybrid_lookup_header(tk: str, info: dict, df: pd.DataFrame,
         earn_ed = None
     if earn_ed is None:
         try:
-            earn_ed = _tk_earnings(str(tk).strip().upper()).get(str(tk).strip().upper())
+            earn_ed = ce._coerce_earn_date(
+                _tk_earnings(str(tk).strip().upper()).get(str(tk).strip().upper()))
         except Exception:
             earn_ed = None
     earn_days = None
@@ -10194,7 +10195,10 @@ def _stock_lookup_watchlist(closes, asof):
             try:
                 days = (ed - _today_ny).days
             except Exception:
-                return f"{ed:%b} {ed.day}"
+                ed = ce._coerce_earn_date(ed)
+                if ed is None:
+                    return "—"
+                days = (ed - _today_ny).days
             sub = f"{ed:%b} {ed.day}"
             if days < 0:
                 return "Done"
@@ -10999,7 +11003,10 @@ with st.container(border=True, key="mw_page"):
                 try:
                     days = (ed - _today_ny).days
                 except Exception:
-                    return f"{ed:%b} {ed.day}"
+                    ed = ce._coerce_earn_date(ed)
+                    if ed is None:
+                        return "—"
+                    days = (ed - _today_ny).days
                 sub = f"{ed:%b} {ed.day}"
                 if days < 0:
                     return "Done"

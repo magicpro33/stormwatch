@@ -7123,7 +7123,10 @@ def earn_countdown_text(val, today=None) -> str:
     try:
         days = (ed - today).days
     except Exception:
-        return f"{ed:%b} {ed.day}"
+        ed = _coerce_earn_date(ed)
+        if ed is None:
+            return "—"
+        days = (ed - today).days
     sub = f"{ed:%b} {ed.day}"
     if days < 0:
         return "Done"
