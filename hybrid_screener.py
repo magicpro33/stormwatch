@@ -478,6 +478,7 @@ def _clear_metric_weights() -> None:
 
 def _apply_preset(name: str) -> None:
     """Same weight maps as the standalone Hybrid Stock Screener."""
+    st.session_state[_k("active_preset")] = name
     st.session_state[_k("max_price")] = 500
     st.session_state[_k("min_score")] = 0.0
     st.session_state[_k("ma50")] = "off"
@@ -1248,6 +1249,68 @@ def _hs_cat_help(side, lead):
     return "\n".join(lines)
 
 
+def _preset_highlight_css(active: str) -> str:
+    """Idle preset buttons stay quiet. The chosen preset lights up."""
+    look = str(st.session_state.get("mw_look") or "Neon Dream")
+    if look == "Fortune":
+        idle_bg, idle_fg, idle_bd = "#FFFCF6", "#5C3A1A", "#C6A15B"
+        on_bg, on_fg, on_bd = "#C6A15B", "#1C1915", "#6E5220"
+        glow = "0 0 0 2px #8C6A32"
+    elif look == "Private Bank":
+        idle_bg, idle_fg, idle_bd = "#121C30", "#E4C77B", "#8A9196"
+        on_bg, on_fg, on_bd = "#C6A15B", "#0C1424", "#E4C77B"
+        glow = "0 0 0 2px #E4C77B"
+    else:
+        idle_bg, idle_fg, idle_bd = "#0d2137", "#e8f4fd", "#1e3a5f"
+        on_bg, on_fg, on_bd = "rgba(103,232,249,0.45)", "#F7FEFF", "#67E8F9"
+        glow = "0 0 14px rgba(103,232,249,0.65)"
+    css = f"""
+html body .stApp .st-key-hs_presets_box [data-testid="stButton"] button {{
+    background: {idle_bg} !important;
+    background-color: {idle_bg} !important;
+    color: {idle_fg} !important;
+    -webkit-text-fill-color: {idle_fg} !important;
+    border: 1px solid {idle_bd} !important;
+    box-shadow: none !important;
+    font-weight: 600 !important;
+}}
+html body .stApp .st-key-hs_presets_box [data-testid="stButton"] button * {{
+    background: transparent !important;
+    background-color: transparent !important;
+    color: {idle_fg} !important;
+    -webkit-text-fill-color: {idle_fg} !important;
+}}
+html body .stApp .st-key-hs_presets_box [data-testid="stButton"] button:hover {{
+    background: {idle_bg} !important;
+    background-color: {idle_bg} !important;
+    color: {idle_fg} !important;
+    border-color: {idle_bd} !important;
+}}
+"""
+    if active:
+        css += f"""
+html body .stApp .st-key-hs_preset_{active} [data-testid="stButton"] button,
+html body .stApp .st-key-hs_preset_{active} [data-testid="stButton"] button:hover {{
+    background: {on_bg} !important;
+    background-color: {on_bg} !important;
+    color: {on_fg} !important;
+    -webkit-text-fill-color: {on_fg} !important;
+    border: 1px solid {on_bd} !important;
+    box-shadow: {glow} !important;
+    font-weight: 800 !important;
+}}
+html body .stApp .st-key-hs_preset_{active} [data-testid="stButton"] button *,
+html body .stApp .st-key-hs_preset_{active} [data-testid="stButton"] button:hover * {{
+    background: transparent !important;
+    background-color: transparent !important;
+    color: {on_fg} !important;
+    -webkit-text-fill-color: {on_fg} !important;
+    font-weight: 800 !important;
+}}
+"""
+    return css
+
+
 def _hub_sec(title, color, sub=""):
     small = f"<small>{sub}</small>" if sub else ""
     st.markdown(
@@ -1284,13 +1347,18 @@ def render_hybrid_screener() -> None:
              "Ticker, Sector, Health/Piotroski, Clean Setup, POC, and distance "
              "to the POC. No live Yahoo fetch — dump only."),
         ]
+        _active_preset = str(st.session_state.get(_k("active_preset")) or "")
+        if _active_preset not in {key for key, _label, _help in _preset_btns}:
+            _active_preset = ""
+        st.markdown(f"<style>{_preset_highlight_css(_active_preset)}</style>",
+                    unsafe_allow_html=True)
         for group in (_preset_btns[:5], _preset_btns[5:]):
             presets = st.columns(len(group))
             for col, (key, label, help_) in zip(presets, group):
-                if col.button(label, width="stretch", key=_k(f"preset_{key}"), help=help_):
+                _on = _active_preset == key
+                if col.button(label, width="stretch", key=_k(f"preset_{key}"),
+                              help=help_, type="primary" if _on else "secondary"):
                     _apply_preset(key)
-                    st.session_state.pop("_hs_display", None)
-                    st.rerun()
 
     _hub_sec("2 · Filters", "#7FD4FF", "narrow the universe")
     with st.container(border=True, key="hs_filters_box"):
