@@ -14,11 +14,13 @@ Revenue vs mandatory spending: CBO Historical Budget Data (Feb 2026)
 and the February 2026 baseline through fiscal 2036.
 Fed funds: FRED DFF, DFEDTARL, DFEDTARU. Prediction: FOMC Summary of
 Economic Projections median (FEDTARMD) and longer-run median (FEDTARMDLR).
+Near-term meeting odds: 30-day fed funds futures (CME ZQ) against the
+official FOMC calendar on federalreserve.gov.
 """
 from __future__ import annotations
 
 import html as html_mod
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -1047,6 +1049,7 @@ def _css() -> None:
 .ch-pills{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:8px 0 12px}}
 .ch-hero{{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:10px;margin:8px 0 18px}}
 .ch-hero-2{{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 12px}}
+.ch-pills-3{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 12px}}
 .ch-pills-5{{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:8px 0 12px}}
 .ch-spark{{display:flex;align-items:flex-end;gap:1.5px;height:46px;margin-top:10px;
   padding:6px 4px 0;border-radius:8px;background:rgba(6,16,28,.55)}}
@@ -1055,7 +1058,7 @@ def _css() -> None:
   .ch-pills-5{{grid-template-columns:repeat(3,minmax(0,1fr))}}
 }}
 @media(max-width:900px){{
-  .ch-pills{{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .ch-pills,.ch-pills-3{{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .ch-hero,.ch-hero-2,.ch-pills-5{{grid-template-columns:1fr}}
 }}
 .ch-pill{{background:#06101c;border:1px solid #2a4a6a;border-radius:14px;
@@ -1120,6 +1123,19 @@ def _css() -> None:
   font-variant-numeric:tabular-nums;font-size:13px}}
 .ch-flow-when{{font-weight:700;font-size:14px;letter-spacing:.02em;
   color:#F6F4E9;margin:0 0 8px}}
+.ch-fed-wrap{{overflow-x:auto;margin:4px 0 12px;border:1px solid #2a4a6a;
+  border-radius:14px;background:#06101c}}
+.ch-fed-tbl{{min-width:640px}}
+.ch-fed-head,.ch-fed-row{{display:grid;
+  grid-template-columns:minmax(120px,1.3fr) minmax(110px,1.1fr) 72px 72px 72px 72px minmax(88px,.9fr);
+  gap:8px;align-items:center;padding:10px 16px}}
+.ch-fed-head{{color:{DIM};font-size:11px;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;border-bottom:1px solid #1d2b40}}
+.ch-fed-row{{border-bottom:1px solid #1d2b40;color:{INK};font-size:13px}}
+.ch-fed-row:last-child{{border-bottom:0}}
+.ch-fed-head > :nth-child(n+3),.ch-fed-row > :nth-child(n+3){{text-align:right;
+  font-variant-numeric:tabular-nums}}
+.ch-fed-meet{{font-weight:800}}
 </style>"""
     )
     if str(st.session_state.get("mw_look") or "") == "Private Bank":
@@ -1133,6 +1149,10 @@ def _css() -> None:
 .ch-coin-row,.ch-coin-head{border-color:#3E3424 !important}
 .ch-coin-name,.ch-coin-px{color:#F3EDE2 !important}
 .ch-flow-when{color:#F3EDE2 !important}
+.ch-fed-wrap{background:#121C30 !important;border-color:#C6A15B !important}
+.ch-fed-head,.ch-fed-row{border-color:#3E3424 !important}
+.ch-fed-row,.ch-fed-meet{color:#F3EDE2 !important}
+.ch-fed-head{color:#A7A297 !important}
 </style>"""
         )
     if _fortune():
@@ -1150,6 +1170,10 @@ def _css() -> None:
 .ch-flow-when{color:#1A1208 !important;background:#F3EBDD !important;
   border:1px solid #C6A15B;border-radius:8px;display:inline-block;
   padding:4px 10px}
+.ch-fed-wrap{background:#FFFCF6 !important;border-color:#E3D5BE !important}
+.ch-fed-head,.ch-fed-row{border-color:#E3D5BE !important}
+.ch-fed-row,.ch-fed-meet{color:#2C2416 !important}
+.ch-fed-head{color:#5C5346 !important}
 </style>"""
         )
 
@@ -2000,6 +2024,295 @@ def _revenue_fig(frame: pd.DataFrame):
     return fig
 
 
+_ZQ_CODES = "FGHJKMNQUVXZ"
+# Decision day is the second meeting day. The statement lands at 2:00 p.m.
+# Eastern. Source: federalreserve.gov FOMC calendar, last update Dec 9, 2026.
+# October 26-27, 2027 is a strategy meeting, so it is omitted here.
+_FOMC_DECISIONS = (
+    date(2026, 1, 28), date(2026, 3, 18), date(2026, 4, 29), date(2026, 6, 17),
+    date(2026, 7, 29), date(2026, 9, 16), date(2026, 10, 28), date(2026, 12, 9),
+    date(2027, 1, 27), date(2027, 3, 17), date(2027, 4, 28), date(2027, 6, 9),
+    date(2027, 7, 28), date(2027, 9, 15), date(2027, 11, 17),
+    date(2028, 1, 26),
+)
+
+
+def _fomc_now() -> datetime:
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        return datetime.now()
+
+
+def _fomc_decision_dt(day: date) -> datetime:
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/New_York")
+    except Exception:
+        tz = None
+    return datetime(day.year, day.month, day.day, 14, 0, tzinfo=tz)
+
+
+def _upcoming_fomc(now: datetime | None = None) -> list[date]:
+    now = now or _fomc_now()
+    out = []
+    for day in _FOMC_DECISIONS:
+        if _fomc_decision_dt(day) > now:
+            out.append(day)
+    return out
+
+
+def _meeting_date(day: date) -> str:
+    return f"{day.strftime('%b')} {day.day}, {day.year}"
+
+
+def _countdown_label(day: date, now: datetime | None = None) -> tuple[str, str]:
+    now = now or _fomc_now()
+    delta = _fomc_decision_dt(day) - now
+    secs = max(0, int(delta.total_seconds()))
+    days, rem = divmod(secs, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    when = f"{_meeting_date(day)} · 2:00 p.m. ET"
+    if days >= 2:
+        return f"{days} days", when
+    if days == 1:
+        return "1 day", f"{hours} hr left · {when}"
+    if hours >= 1:
+        return f"{hours} hr", f"{mins} min left · {when}"
+    return f"{mins} min", when
+
+
+def _zq_ticker(year: int, month: int) -> str:
+    return f"ZQ{_ZQ_CODES[month - 1]}{year % 100:02d}.CBT"
+
+
+@st.cache_data(ttl=1800, max_entries=4, show_spinner="Loading fed funds futures…")
+def _zq_implied(pairs: tuple[tuple[int, int], ...]) -> dict:
+    """Implied average EFFR by contract month: 100 − ZQ futures price."""
+    pairs = tuple(pairs)
+    if not pairs:
+        return {}
+    tickers = tuple(_zq_ticker(y, m) for y, m in pairs)
+
+    def _pull():
+        import yfinance as yf
+        return yf.download(
+            list(tickers), period="5d", auto_adjust=True,
+            progress=False, threads=False, group_by="ticker",
+        )
+
+    try:
+        from mw_yf import yf_call
+        df = yf_call(_pull)
+    except Exception:
+        df = _pull()
+    out = {}
+    if df is None or getattr(df, "empty", True):
+        return out
+    for (year, month), ticker in zip(pairs, tickers):
+        close = None
+        try:
+            if isinstance(df.columns, pd.MultiIndex):
+                if ticker in df.columns.get_level_values(0):
+                    close = df[ticker]["Close"]
+                elif ("Close", ticker) in df.columns:
+                    close = df[("Close", ticker)]
+            elif "Close" in df.columns and len(tickers) == 1:
+                close = df["Close"]
+        except Exception:
+            close = None
+        if close is None:
+            continue
+        close = pd.to_numeric(close, errors="coerce").dropna()
+        if close.empty:
+            continue
+        px = float(close.iloc[-1])
+        if np.isfinite(px) and 80.0 < px < 110.0:
+            out[(year, month)] = {
+                "rate": 100.0 - px,
+                "price": px,
+                "asof": pd.Timestamp(close.index[-1]),
+                "ticker": ticker,
+            }
+    return out
+
+
+def _month_shift(year: int, month: int, step: int = 1) -> tuple[int, int]:
+    n = year * 12 + (month - 1) + step
+    return n // 12, n % 12 + 1
+
+
+def _move_split(pre: float, post: float) -> dict:
+    """Split the expected post-meeting rate into 25 bp cut / hold / hike odds."""
+    bp = (float(post) - float(pre)) * 100.0
+    step = bp / 25.0
+    lo = int(np.floor(step))
+    hi = lo + 1
+    w_hi = float(step - lo)
+    w_lo = 1.0 - w_hi
+    buckets = {}
+    if w_lo > 1e-9:
+        buckets[lo] = buckets.get(lo, 0.0) + w_lo
+    if w_hi > 1e-9:
+        buckets[hi] = buckets.get(hi, 0.0) + w_hi
+    cut = sum(w for k, w in buckets.items() if k < 0)
+    hold = float(buckets.get(0, 0.0))
+    hike = sum(w for k, w in buckets.items() if k > 0)
+    best_k = max(buckets, key=lambda k: (buckets[k], -abs(k)))
+    best_p = float(buckets[best_k])
+    if best_k > 0:
+        move = f"+{best_k * 25} bp hike"
+        kind = "hike"
+    elif best_k < 0:
+        move = f"{best_k * 25} bp cut"
+        kind = "cut"
+    else:
+        move = "hold"
+        kind = "hold"
+    return {
+        "bp": bp,
+        "cut": cut,
+        "hold": hold,
+        "hike": hike,
+        "move": move,
+        "kind": kind,
+        "chance": best_p,
+        "pre": float(pre),
+        "post": float(post),
+    }
+
+
+def _meeting_odds(start_rate: float, meetings: list[date],
+                  curve: dict) -> list[dict]:
+    meet_months = {(d.year, d.month) for d in _FOMC_DECISIONS}
+    pre = float(start_rate)
+    rows = []
+    for day in meetings:
+        year, month = day.year, day.month
+        nxt = _month_shift(year, month, 1)
+        post = None
+        how = ""
+        if nxt not in meet_months and nxt in curve:
+            post = float(curve[nxt]["rate"])
+            how = "next-month futures"
+        elif (year, month) in curve:
+            import calendar
+            n_days = calendar.monthrange(year, month)[1]
+            days_old = int(day.day)
+            days_new = n_days - days_old
+            implied = float(curve[(year, month)]["rate"])
+            if days_new > 0:
+                post = (implied * n_days - pre * days_old) / days_new
+                how = "meeting-month futures"
+        row = {
+            "day": day,
+            "pre": pre,
+            "post": post,
+            "how": how,
+            "odds": None,
+        }
+        if post is not None and np.isfinite(post):
+            row["odds"] = _move_split(pre, post)
+            pre = float(post)
+        rows.append(row)
+    return rows
+
+
+def _odds_color(kind: str) -> str:
+    if kind == "hike":
+        return RED
+    if kind == "cut":
+        return GREEN
+    return _vis(SILVER)
+
+
+def _pct_odds(v) -> str:
+    if v is None or not np.isfinite(v):
+        return "—"
+    return f"{v * 100:.0f}%"
+
+
+def _fed_near_term(start_rate: float) -> None:
+    """Countdown and futures-implied odds for the next FOMC decisions."""
+    now = _fomc_now()
+    upcoming = _upcoming_fomc(now)
+    if not upcoming:
+        st.caption("No upcoming FOMC decision is on the published calendar.")
+        return
+    show = upcoming[:4]
+    months = set()
+    for day in show:
+        months.add((day.year, day.month))
+        months.add(_month_shift(day.year, day.month, 1))
+        months.add(_month_shift(day.year, day.month, -1))
+    curve = {}
+    try:
+        curve = _zq_implied(tuple(sorted(months)))
+    except Exception:
+        curve = {}
+    rows = _meeting_odds(start_rate, upcoming, curve)[:4]
+    nxt = rows[0]
+    after = rows[1] if len(rows) > 1 else None
+    cd_val, cd_sub = _countdown_label(nxt["day"], now)
+    nxt_odds = nxt.get("odds") or {}
+    after_odds = (after or {}).get("odds") or {}
+    nxt_val = (
+        f"{nxt_odds['chance'] * 100:.0f}% {nxt_odds['kind']}"
+        if nxt_odds else "—"
+    )
+    after_val = (
+        f"{after_odds['chance'] * 100:.0f}% {after_odds['kind']}"
+        if after_odds else "—"
+    )
+    nxt_sub = (
+        f"{nxt_odds.get('move', '—')} · {nxt['day'].strftime('%b')} {nxt['day'].day}"
+        f" · hold {_pct_odds(nxt_odds.get('hold'))}"
+        if nxt_odds else nxt["day"].strftime("%b %d, %Y")
+    )
+    after_sub = (
+        f"{after_odds.get('move', '—')} · {after['day'].strftime('%b')} {after['day'].day}"
+        f" · hold {_pct_odds(after_odds.get('hold'))}"
+        if after and after_odds else (
+            _meeting_date(after["day"]) if after else "—"
+        )
+    )
+    _pills([
+        {"label": "Next meeting", "value": cd_val, "sub": cd_sub, "color": GOLD},
+        {"label": "Next move", "value": nxt_val, "sub": nxt_sub,
+         "color": _odds_color(nxt_odds.get("kind") or "")},
+        {"label": "Meeting after", "value": after_val, "sub": after_sub,
+         "color": _odds_color(after_odds.get("kind") or "")},
+    ], grid="ch-pills-3")
+    head = (
+        "<div class='ch-fed-head'>"
+        "<div>Meeting</div><div>Most likely</div><div>Chance</div>"
+        "<div>Hold</div><div>Hike</div><div>Cut</div><div>After</div>"
+        "</div>"
+    )
+    body = []
+    for row in rows:
+        odds = row.get("odds") or {}
+        day = row["day"]
+        post_txt = f"{odds['post']:.2f}%" if odds else "—"
+        body.append(
+            "<div class='ch-fed-row'>"
+            f"<div class='ch-fed-meet'>{_esc(_meeting_date(day))}</div>"
+            f"<div>{_esc(odds.get('move') or '—')}</div>"
+            f"<div>{_esc(_pct_odds(odds.get('chance')))}</div>"
+            f"<div>{_esc(_pct_odds(odds.get('hold')))}</div>"
+            f"<div>{_esc(_pct_odds(odds.get('hike')))}</div>"
+            f"<div>{_esc(_pct_odds(odds.get('cut')))}</div>"
+            f"<div>{_esc(post_txt)}</div>"
+            "</div>"
+        )
+    _html(
+        "<div class='ch-fed-wrap'><div class='ch-fed-tbl'>"
+        + head + "".join(body) + "</div></div>"
+    )
+
+
 def _fed_rate_prediction() -> None:
     """Effective fed funds, the current target range, and the FOMC median path."""
     _sec("Fed interest rate prediction", GOLD)
@@ -2036,6 +2349,7 @@ def _fed_rate_prediction() -> None:
         ("Longer run", f"{lr:.2f}%" if lr is not None else "—",
          "FOMC median", _vis(BLUE)),
     ])
+    _fed_near_term(last_dff)
     import plotly.graph_objects as go
     fig = go.Figure()
     hist_c = _vis(_money(GOLD))
@@ -2096,7 +2410,12 @@ def _fed_rate_prediction() -> None:
         "rel='noopener'>Summary of Economic Projections</a> "
         "(FRED FEDTARMD). The dotted line is the longer-run median "
         "(FRED FEDTARMDLR). These are the Committee’s projections, "
-        "updated with the latest SEP."
+        "updated with the latest SEP. The countdown and the next-meeting "
+        "odds use the "
+        "<a href='https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm' "
+        "target='_blank' rel='noopener'>FOMC calendar</a> and 30-day fed "
+        "funds futures. Those odds are the market-implied chance of a "
+        "25 bp move at that meeting, not a Federal Reserve forecast."
         "</div>"
     )
 
