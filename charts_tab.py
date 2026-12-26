@@ -12,6 +12,8 @@ Foreign holders: Treasury TIC SLT Table 5 (major foreign holders).
 Gold / silver / coins: Yahoo futures and spot (GC=F, SI=F, BTC/ETH/BNB/SOL/XRP).
 Revenue vs mandatory spending: CBO Historical Budget Data (Feb 2026)
 and the February 2026 baseline through fiscal 2036.
+Fed funds: FRED DFF, DFEDTARL, DFEDTARU. Prediction: FOMC Summary of
+Economic Projections median (FEDTARMD) and longer-run median (FEDTARMDLR).
 """
 from __future__ import annotations
 
@@ -1087,6 +1089,8 @@ def _css() -> None:
   border-color:color-mix(in srgb,{RED} 45%,#3d6a94) !important}}
 .st-key-ch_foreign{{border-left:5px solid {GOLD} !important;border-radius:10px;
   border-color:color-mix(in srgb,{GOLD} 45%,#3d6a94) !important}}
+.st-key-ch_fed{{border-left:5px solid {GOLD} !important;border-radius:10px;
+  border-color:color-mix(in srgb,{GOLD} 45%,#3d6a94) !important}}
 .ch-trend-h{{text-align:center;font-size:12px;font-weight:800;letter-spacing:.12em;
   text-transform:uppercase;color:{DIM};margin:16px 0 8px}}
 .ch-trend-note{{text-align:center;color:{RED};font-size:13px;line-height:1.5;
@@ -1118,6 +1122,19 @@ def _css() -> None:
   color:#F6F4E9;margin:0 0 8px}}
 </style>"""
     )
+    if str(st.session_state.get("mw_look") or "") == "Private Bank":
+        _html(
+            """<style>
+.ch-pill{background:#121C30 !important;border:1px solid #C6A15B !important;color:#D5D8DC !important}
+.ch-mlbl,.ch-msub,.ch-trend-h,.ch-coin-head,.ch-coin-num,.ch-coin-sym{color:#A7A297 !important}
+.ch-mval{color:var(--mc) !important}
+.ch-spark{background:#0C1424 !important}
+.ch-coin-wrap{background:#121C30 !important;border-color:#C6A15B !important}
+.ch-coin-row,.ch-coin-head{border-color:#3E3424 !important}
+.ch-coin-name,.ch-coin-px{color:#F3EDE2 !important}
+.ch-flow-when{color:#F3EDE2 !important}
+</style>"""
+        )
     if _fortune():
         _html(
             """<style>
@@ -1983,6 +2000,107 @@ def _revenue_fig(frame: pd.DataFrame):
     return fig
 
 
+def _fed_rate_prediction() -> None:
+    """Effective fed funds, the current target range, and the FOMC median path."""
+    _sec("Fed interest rate prediction", GOLD)
+    dff = _try_series("DFF")
+    upper = _try_series("DFEDTARU")
+    lower = _try_series("DFEDTARL")
+    sep = _try_series("FEDTARMD")
+    longer = _try_series("FEDTARMDLR")
+    if dff is None or dff.empty:
+        st.error("Could not load the federal funds rate.")
+        return
+    hist = dff.resample("ME").mean().dropna()
+    win, w0, w1, tmin, tmax = _window_state(hist, "ch_fed_win")
+    last_dff = float(dff.iloc[-1])
+    last_day = pd.Timestamp(dff.index[-1])
+    tgt_hi = float(upper.iloc[-1]) if upper is not None and not upper.empty else None
+    tgt_lo = float(lower.iloc[-1]) if lower is not None and not lower.empty else None
+    sep_last = None
+    sep_year = None
+    if sep is not None and not sep.empty:
+        sep_last = float(sep.iloc[-1])
+        sep_year = int(pd.Timestamp(sep.index[-1]).year)
+    lr = float(longer.iloc[-1]) if longer is not None and not longer.empty else None
+    range_txt = (
+        f"{tgt_lo:.2f}–{tgt_hi:.2f}%"
+        if tgt_lo is not None and tgt_hi is not None else "—"
+    )
+    _metrics([
+        ("Fed funds", f"{last_dff:.2f}%", last_day.strftime("%b %d, %Y"), GOLD),
+        ("Target range", range_txt, "current FOMC range", _vis(SILVER)),
+        (f"{sep_year} median" if sep_year else "FOMC median",
+         f"{sep_last:.2f}%" if sep_last is not None else "—",
+         "year-end projection", ACCENT),
+        ("Longer run", f"{lr:.2f}%" if lr is not None else "—",
+         "FOMC median", _vis(BLUE)),
+    ])
+    import plotly.graph_objects as go
+    fig = go.Figure()
+    hist_c = _vis(_money(GOLD))
+    proj_c = _vis(ACCENT)
+    fig.add_trace(go.Scatter(
+        x=win.index, y=win.astype(float),
+        mode="lines",
+        line=dict(color=hist_c, width=2.2),
+        name="Fed funds",
+        hovertemplate="%{x|%b %Y}<br>%{y:.2f}%<extra></extra>",
+    ))
+    if sep is not None and not sep.empty:
+        proj_x = [pd.Timestamp(year=int(pd.Timestamp(ts).year), month=12, day=31)
+                  for ts in sep.index]
+        proj_y = [float(v) for v in sep.astype(float)]
+        # Stitch the latest funds print onto the median path.
+        stitch_x = [last_day] + proj_x
+        stitch_y = [last_dff] + proj_y
+        fig.add_trace(go.Scatter(
+            x=stitch_x, y=stitch_y,
+            mode="lines+markers",
+            line=dict(color=proj_c, width=2.4, dash="dash"),
+            marker=dict(size=8, color=proj_c),
+            name="FOMC median",
+            hovertemplate="%{x|%Y}<br>%{y:.2f}% median<extra></extra>",
+        ))
+    if lr is not None:
+        fig.add_hline(
+            y=lr, line_dash="dot", line_color=_vis(BLUE),
+            annotation_text=f"Longer run {lr:.2f}%",
+            annotation_position="bottom right",
+        )
+    skin = _chart_skin()
+    fig.update_layout(
+        template=skin["template"],
+        paper_bgcolor=skin["paper"],
+        plot_bgcolor=skin["plot"],
+        font=dict(color=skin["ink"], family=skin["font"]),
+        height=420,
+        margin=dict(l=48, r=24, t=36, b=36),
+        hovermode="x unified",
+        hoverlabel=_hoverlabel(hist_c),
+        legend=dict(orientation="h", y=1.12, x=0),
+        yaxis=dict(title="Percent", ticksuffix="%"),
+        xaxis=dict(title=""),
+    )
+    _plotly(fig, "ch_fed_fig")
+    _window_slider("ch_fed_win", tmin, tmax,
+                   presets=[("5Y", 5), ("10Y", 10), ("20Y", 20), ("All", None)])
+    _html(
+        "<div class='ch-trend-note'>"
+        "Solid line is the effective federal funds rate from "
+        "<a href='https://fred.stlouisfed.org/series/DFF' target='_blank' "
+        "rel='noopener'>FRED DFF</a>. The dashed line is the Federal Open "
+        "Market Committee median projection for the midpoint of the "
+        "appropriate target range at each year-end, from the "
+        "<a href='https://fred.stlouisfed.org/series/FEDTARMD' target='_blank' "
+        "rel='noopener'>Summary of Economic Projections</a> "
+        "(FRED FEDTARMD). The dotted line is the longer-run median "
+        "(FRED FEDTARMDLR). These are the Committee’s projections, "
+        "updated with the latest SEP."
+        "</div>"
+    )
+
+
 def _revenue_vs_mandatory() -> None:
     _sec("Revenue vs mandatory spending", RED)
     try:
@@ -2067,6 +2185,9 @@ def _render_nerd_body() -> None:
 
     with st.container(border=True, key="ch_dollar100"):
         _dollar_century()
+
+    with st.container(border=True, key="ch_fed"):
+        _fed_rate_prediction()
 
     with st.container(border=True, key="ch_m2"):
         _sec("M2", ACCENT)

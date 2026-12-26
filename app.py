@@ -149,11 +149,9 @@ try:
 except Exception as _he:
     hs, _HS_ERR = None, _he
 
-try:
-    elscan = _load_local_mod("elections_scan")
-    _EL_ERR = None
-except Exception as _ele:
-    elscan, _EL_ERR = None, _ele
+# Elections loads only when Advanced is on and that tab is open.
+elscan = None
+_EL_ERR = None
 
 try:
     uvscan = _load_local_mod("value_scan")
@@ -178,12 +176,9 @@ except Exception as _ige:
     render_catalyst_signals = None
     _IG_ERR = _ige
 
-try:
-    _cc = _load_local_mod("crypto_copycat")
-    render_crypto_copycat_tab = _cc.render_crypto_copycat_tab
-    _CC_ERR = None
-except Exception as _cce:
-    render_crypto_copycat_tab, _CC_ERR = None, _cce
+# Crypto Copycat loads only when Advanced is on and that tab is open.
+render_crypto_copycat_tab = None
+_CC_ERR = None
 
 try:
     _dc = _load_local_mod("dividend_calendar")
@@ -2423,9 +2418,11 @@ with _ht:
         '</div>',
         unsafe_allow_html=True)
     _dump_line = _dump_header_line()
+    _dump_ink = {"Fortune": "#5C5346", "Private Bank": "#A7A297"}.get(
+        _look_name(), "#9FB0C8")
     with st.container(key="hdr_dump_row"):
         st.markdown(
-            f'<div style="color:#9FB0C8;font-size:12px;margin:0;white-space:nowrap;font-family:\'JetBrains Mono\',monospace;">'
+            f'<div style="color:{_dump_ink};font-size:12px;margin:0;white-space:nowrap;font-family:\'JetBrains Mono\',monospace;">'
             f"{_dump_line}</div>",
             unsafe_allow_html=True)
         if st.button("Load stock info", key="hdr_load_dump",
@@ -2449,6 +2446,18 @@ with _ht:
                 except Exception:
                     pass
             st.rerun()
+        if st.session_state.get("mw_desk") not in ("Basic", "Advanced"):
+            st.session_state["mw_desk"] = "Basic"
+        if hasattr(st, "segmented_control"):
+            st.segmented_control(
+                "Desk", ["Basic", "Advanced"], key="mw_desk",
+                label_visibility="collapsed",
+                help="Basic hides Crypto Copycat, Cascade Map, Bull List, "
+                     "Insider Winners, Key Word Search, Trump Effect, and "
+                     "Elections, and does not load those tabs.")
+        else:
+            st.radio("Desk", ["Basic", "Advanced"], horizontal=True,
+                     key="mw_desk", label_visibility="collapsed")
 
 st.markdown('<div class="mw-look-label">Look</div>', unsafe_allow_html=True)
 with st.container(key="mw_look_bar"):
@@ -7315,48 +7324,99 @@ def render_ticker_analysis(tk: str, closes: pd.DataFrame,
         _lk_clean_setup_guide(cs_hud)
 
 
+def _dump_lookup_bundle(tk: str) -> tuple[dict, pd.DataFrame]:
+    """Nightly-dump identity, target, and bars. No live fetch."""
+    info: dict = {}
+    try:
+        info.update(ce.dump_fundamentals(tk) or {})
+    except Exception:
+        pass
+    try:
+        pack = ce.dump_analyzer_pack(tk) or {}
+    except Exception:
+        pack = {}
+    for key, val in pack.items():
+        if val in (None, "", []):
+            continue
+        info[key] = val
+    if info.get("Sector") and not info.get("sector"):
+        info["sector"] = info.get("Sector")
+    df = pd.DataFrame()
+    try:
+        got = ce.dump_ohlcv(tk)
+        if got is not None and not getattr(got, "empty", True):
+            df = got
+    except Exception:
+        df = pd.DataFrame()
+    return info, df
+
+
+def _lookup_wait(label: str):
+    slot = st.empty()
+    slot.caption(label)
+    return slot
+
+
 def _render_lookup_stack(tk: str, state_key: str, az_prefix: str) -> None:
     """The Stock Lookup body — analyzer chain, cards, chart, IGNITION, profile."""
     tk = str(tk or "").strip().upper()
     if not tk:
         return
     st.divider()
-    try:
-        _info, df_tk, _eh, _ef = _analyzer(tk, asof)
-    except Exception:
-        _info, df_tk, _eh, _ef = {}, pd.DataFrame(), None, None
+    _info, df_tk = _dump_lookup_bundle(tk)
+    _eh = _ef = None
+    if df_tk is None or df_tk.empty:
+        _wait = _lookup_wait("Loading price history…")
+        try:
+            _live_info, df_tk, _eh, _ef = _analyzer(tk, asof)
+            _info = dict(_info or {}, **(_live_info or {}))
+        except Exception:
+            df_tk = pd.DataFrame()
+        _wait.empty()
     if (df_tk is None or df_tk.empty) and closes is not None \
             and tk in getattr(closes, "columns", []):
         df_tk = pd.DataFrame({"Close": closes[tk].dropna()})
         _info = dict(_info or {}, _hist_source="node history")
-    _hs = {"alpaca": "Alpaca history (live)", "yahoo": "Yahoo history",
-           "dump": "nightly dump"}.get((_info or {}).get("_hist_source"),
-                                       (_info or {}).get("_hist_source"))
+    _hs = "nightly dump" if (_info or {}).get("_hist_source") in (None, "", "dump") \
+        else (_info or {}).get("_hist_source")
     render_ticker_analysis(tk, closes, state_key=state_key, closable=False,
                            df=df_tk, src_label=_hs, info=_info)
+    _wait = _lookup_wait("Loading catalysts…")
     try:
         _render_signed_catalysts(tk, str((_info or {}).get("sector") or ""), notes=False)
     except Exception as _cse:
         st.caption(f"Catalyst signals unavailable: {_cse}")
+    _wait.empty()
+    _wait = _lookup_wait("Loading headlines…")
     try:
         _render_lookup_news(tk, str((_info or {}).get("shortName")
                                     or (_info or {}).get("longName") or ""))
     except Exception as _nse:
         st.caption(f"News unavailable: {_nse}")
+    _wait.empty()
     if df_tk is None or df_tk.empty:
         st.error(f"No price history found for **{tk}** from Alpaca, Yahoo, "
                  "or the nightly dump.")
         return
+    _wait = _lookup_wait("Loading stock analyzer…")
     try:
+        _ainfo, _ahist, _eh, _ef = _analyzer(tk, asof)
+        if _ainfo:
+            _info = dict(_info or {}, **_ainfo)
+        if _ahist is not None and not getattr(_ahist, "empty", True):
+            df_tk = _ahist
         render_ignition_analyzer(
             tk, closes, key_prefix=az_prefix,
             pack=(_info, df_tk, _eh, _ef))
     except Exception as _ae:
         st.caption(f"Analyzer unavailable: {_ae}")
+    _wait.empty()
+    _wait = _lookup_wait("Loading company profile…")
     try:
         render_business_summary(_lookup_profile_info(tk, _info), tk)
     except Exception as _bse:
         st.caption(f"Business summary unavailable: {_bse}")
+    _wait.empty()
 
 
 def _render_scan_hub_detail(tk: str, state_key: str, az_prefix: str,
@@ -7367,38 +7427,42 @@ def _render_scan_hub_detail(tk: str, state_key: str, az_prefix: str,
     if not tk:
         return
     st.divider()
-    _dump_info = {}
-    try:
-        _dump_info = dict(ce.dump_fundamentals(tk) or {})
-    except Exception:
-        _dump_info = {}
+    _dump_info, _dump_df = _dump_lookup_bundle(tk)
     render_ticker_analysis(tk, closes, state_key=state_key, closable=closable,
+                           df=_dump_df if _dump_df is not None and not _dump_df.empty else None,
                            info=_dump_info)
+    _wait = _lookup_wait("Loading catalysts…")
+    try:
+        _sec = str(_dump_info.get("sector") or _dump_info.get("Sector") or "")
+        _render_signed_catalysts(tk, _sec, notes=False)
+    except Exception as _cse:
+        st.caption(f"Catalyst signals unavailable: {_cse}")
+    _wait.empty()
+    _wait = _lookup_wait("Loading headlines…")
+    try:
+        _render_lookup_news(tk, str(_dump_info.get("shortName")
+                                    or _dump_info.get("longName") or ""))
+    except Exception as _nse:
+        st.caption(f"News unavailable: {_nse}")
+    _wait.empty()
+    _wait = _lookup_wait("Loading stock analyzer…")
     try:
         _hinfo, _hhist, _heh, _hef = _analyzer(tk, asof)
     except Exception:
         _hinfo, _hhist, _heh, _hef = {}, None, None, None
     try:
-        _sec = str((_hinfo or {}).get("sector") or _dump_info.get("Sector") or "")
-        _render_signed_catalysts(tk, _sec, notes=False)
-    except Exception as _cse:
-        st.caption(f"Catalyst signals unavailable: {_cse}")
-    try:
-        _render_lookup_news(tk, str((_hinfo or {}).get("shortName")
-                                    or (_hinfo or {}).get("longName")
-                                    or _dump_info.get("shortName") or ""))
-    except Exception as _nse:
-        st.caption(f"News unavailable: {_nse}")
-    try:
         render_ignition_analyzer(
             tk, closes, key_prefix=az_prefix,
-            pack=(_hinfo, _hhist, _heh, _hef))
+            pack=(_hinfo or _dump_info, _hhist, _heh, _hef))
     except Exception as _ae:
         st.caption(f"Analyzer unavailable: {_ae}")
+    _wait.empty()
+    _wait = _lookup_wait("Loading company profile…")
     try:
-        render_business_summary(_lookup_profile_info(tk, _hinfo), tk)
+        render_business_summary(_lookup_profile_info(tk, _hinfo or _dump_info), tk)
     except Exception as _bse:
         st.caption(f"Business summary unavailable: {_bse}")
+    _wait.empty()
 
 
 def _row_price(row) -> float:
@@ -9790,12 +9854,17 @@ def _try_closes():
     return closes, asof
 
 
-_MAIN = ["Scan Hub", "Stock Lookup", "Bull List", "Dividend Calender", "Crypto Copycat",
-         "Macro Sim", "Cascade Map", "Nerd Hub", "Help"]
-_HUB = ["TOP20", "Apex Flow", "POC Future", "ShakeOut", "Insider Buying",
-        "Insider Winners",
-        "Hybrid Screener", "Ignition Scanner", "Key Word Search",
-        "Trump Effect", "Elections", "Undervalued"]
+_MAIN_ALL = ["Scan Hub", "Stock Lookup", "Bull List", "Dividend Calender", "Crypto Copycat",
+             "Macro Sim", "Cascade Map", "Nerd Hub", "Help"]
+_HUB_ALL = ["TOP20", "Apex Flow", "POC Future", "ShakeOut", "Insider Buying",
+            "Insider Winners",
+            "Hybrid Screener", "Ignition Scanner", "Key Word Search",
+            "Trump Effect", "Elections", "Undervalued"]
+_BASIC_HIDE_MAIN = {"Bull List", "Crypto Copycat", "Cascade Map"}
+_BASIC_HIDE_HUB = {"Insider Winners", "Key Word Search", "Trump Effect", "Elections"}
+_desk_advanced = st.session_state.get("mw_desk") == "Advanced"
+_MAIN = [t for t in _MAIN_ALL if _desk_advanced or t not in _BASIC_HIDE_MAIN]
+_HUB = [t for t in _HUB_ALL if _desk_advanced or t not in _BASIC_HIDE_HUB]
 _MAP = ["Market Weather", "Cascade Pressure", "Cascade Sentinels", "Forced Flows",
         "Cascade Validation Lab", "Guide"]
 if st.session_state.get("mw_map") == "Lenses":
@@ -10858,25 +10927,19 @@ with st.container(border=True, key="mw_page"):
                 log_exc("lookup_watchlist_add", _we)
 
         if tk:
-            try:
-                # full data chain FIRST: nightly dump -> Alpaca -> yfinance.
-                # Any symbol either of them knows gets the complete analysis.
-                _info, df_tk, _eh, _ef = _analyzer(tk, asof)
-            except Exception as _lke:
-                log_exc("stock_lookup_analyzer", _lke)
-                st.error(f"Lookup unavailable for **{tk}**: {_lke}")
-                _info, df_tk, _eh, _ef = {}, None, None, None
-            if df_tk is None or (getattr(df_tk, "empty", True)):
+            _info, df_tk = _dump_lookup_bundle(tk)
+            _eh = _ef = None
+            if df_tk is None or getattr(df_tk, "empty", True):
+                _wait = _lookup_wait("Loading price history…")
                 try:
-                    _d = ce.dump_ohlcv(tk)
-                    if _d is not None and not getattr(_d, "empty", True):
-                        df_tk = _d
-                        _info = dict(_info or {}, _hist_source="dump")
-                except Exception:
-                    pass
-            _hs = { "alpaca": "Alpaca history (live)", "yahoo": "Yahoo history",
-                    "dump": "nightly dump" }.get((_info or {}).get("_hist_source"),
-                                                 (_info or {}).get("_hist_source"))
+                    _live_info, df_tk, _eh, _ef = _analyzer(tk, asof)
+                    _info = dict(_info or {}, **(_live_info or {}))
+                except Exception as _lke:
+                    log_exc("stock_lookup_analyzer", _lke)
+                    st.error(f"Lookup unavailable for **{tk}**: {_lke}")
+                    _info, df_tk, _eh, _ef = _info or {}, None, None, None
+                _wait.empty()
+            _hs = "nightly dump"
 
             try:
                 render_ticker_analysis(tk, None, state_key="lk_tk",
@@ -10890,28 +10953,42 @@ with st.container(border=True, key="mw_page"):
                 st.error(f"No price history found for **{tk}** from the nightly dump, "
                          "Alpaca, or Yahoo — double-check the symbol "
                          "(e.g. BRK-B not BRK.B, BTC-USD for crypto).")
+            _wait = _lookup_wait("Loading catalysts…")
             try:
                 _render_signed_catalysts(tk, str((_info or {}).get("sector") or ""))
             except Exception as _cse:
                 st.caption(f"Catalyst signals unavailable: {_cse}")
+            _wait.empty()
+            _wait = _lookup_wait("Loading headlines…")
             try:
                 _render_lookup_news(tk, str((_info or {}).get("shortName")
                                             or (_info or {}).get("longName") or ""))
             except Exception as _nse:
                 st.caption(f"News unavailable: {_nse}")
+            _wait.empty()
 
             # ── IGNITION Stock Analyzer (ported) — full fundamental deep dive ──
             st.divider()
+            _wait = _lookup_wait("Loading stock analyzer…")
             try:
+                _ainfo, _ahist, _eh, _ef = _analyzer(tk, asof)
+                if _ainfo:
+                    _info = dict(_info or {}, **_ainfo)
+                if _ahist is not None and not getattr(_ahist, "empty", True) \
+                        and (df_tk is None or getattr(df_tk, "empty", True)):
+                    df_tk = _ahist
                 render_ignition_analyzer(
                     tk, None, pack=(_info, df_tk, _eh, _ef))
             except Exception as _ae:
                 st.caption(f"Analyzer unavailable: {_ae}")
+            _wait.empty()
 
+            _wait = _lookup_wait("Loading company profile…")
             try:
                 render_business_summary(_lookup_profile_info(tk, _info), tk)
             except Exception as _bse:
                 st.caption(f"Business summary unavailable: {_bse}")
+            _wait.empty()
 
         try:
             _stock_lookup_watchlist(None, asof)
@@ -12669,6 +12746,12 @@ with st.container(border=True, key="mw_page"):
 
     if _main == "Crypto Copycat":
         _hub_title("₿ Crypto Copycat", "#F0A6FF")
+        if render_crypto_copycat_tab is None and _CC_ERR is None:
+            try:
+                _cc = _load_local_mod("crypto_copycat")
+                render_crypto_copycat_tab = _cc.render_crypto_copycat_tab
+            except Exception as _cce:
+                render_crypto_copycat_tab, _CC_ERR = None, _cce
         if _CC_ERR is not None or render_crypto_copycat_tab is None:
             st.error(f"Crypto Copycat failed to load: {_CC_ERR}")
         else:
@@ -13553,6 +13636,11 @@ with st.container(border=True, key="mw_page"):
         _hub_title("🗳️ Elections", "#FF9B6A")
         _hub_keep_restore("el", ("el_",))
         _try_closes_for_scan()
+        if elscan is None and _EL_ERR is None:
+            try:
+                elscan = _load_local_mod("elections_scan")
+            except Exception as _ele:
+                elscan, _EL_ERR = None, _ele
         if _EL_ERR is not None or elscan is None:
             st.error(f"Elections tab failed to load: {_EL_ERR}")
             st.caption("Put elections_scan.py next to app.py, then reboot.")
@@ -14651,7 +14739,11 @@ _embed_html(
   }
   function clearImp(el) {
     if (!el || !el.style) return;
-    ["background", "background-color", "color", "border", "box-shadow", "border-color"].forEach(function (p) {
+    ["background", "background-color", "background-image", "color",
+     "-webkit-text-fill-color", "border", "border-color",
+     "border-top-color", "border-right-color", "border-bottom-color",
+     "border-left-color", "outline-color", "box-shadow", "font-weight",
+     "opacity", "fill"].forEach(function (p) {
       el.style.removeProperty(p);
     });
   }
@@ -14684,17 +14776,35 @@ _embed_html(
       clearImp(b);
       b.querySelectorAll("p, span, div").forEach(clearImp);
     });
-    doc.querySelectorAll('[data-baseweb="button-group"], [data-baseweb="popover"], [data-baseweb="menu"], [role="listbox"], [role="option"], [data-testid="stAlert"], [data-testid="stNotification"]').forEach(clearImp);
-    doc.querySelectorAll('[data-baseweb="select"] span, [data-baseweb="select"] div, [data-testid="stRadio"] label, [data-testid="stRadio"] p, [data-testid="stRadio"] span, label[data-testid="stRadioOption"], label[data-testid="stRadioOption"] p').forEach(clearImp);
+    doc.querySelectorAll('[data-baseweb="button-group"], [data-baseweb="popover"], [data-baseweb="menu"], [role="listbox"], [role="option"], [data-testid="stAlert"], [data-testid="stNotification"], [data-testid="stStatusWidget"], [data-testid="stSpinner"], [data-testid="stToast"], [data-testid="stToast"] div, [data-testid="stToast"] span, [data-testid="stToast"] p').forEach(clearImp);
+    doc.querySelectorAll('[data-baseweb="select"] span, [data-baseweb="select"] div, [data-baseweb="select"] p, [data-testid="stSelectbox"] span, [data-testid="stSelectbox"] p, [data-testid="stSelectbox"] [data-baseweb="select"], [data-testid="stMultiSelect"] [data-baseweb="select"], [data-testid="stRadio"] label, [data-testid="stRadio"] p, [data-testid="stRadio"] span, label[data-testid="stRadioOption"], label[data-testid="stRadioOption"] p').forEach(clearImp);
+    doc.querySelectorAll('[data-baseweb="calendar"], [data-baseweb="datepicker"], [data-testid="stDateInput"] input, [data-testid="stDateInput"] div, [data-testid="stDateInput"] svg, [data-testid="stDateInput"] svg path, [data-testid="stTooltipContent"], [data-testid="stTooltipContent"] *, [data-testid="stPopoverBody"], [data-testid="stPopoverBody"] *, [role="tooltip"], [data-baseweb="tooltip"], [data-testid="stFileUploader"] section, [data-testid="stFileUploaderDropzone"], [data-testid="stFileUploader"] section span, [data-testid="stFileUploader"] section small, [data-testid="stFileUploader"] section p, [data-testid="stFileUploader"] section div, [data-testid="stFileUploader"] button, [data-testid="stFileUploader"] button *, [data-testid="stExpander"] details, [data-testid="stExpander"] summary, [data-testid="stExpanderDetails"], [data-testid="stMetricDelta"], .st-key-lk_hits_box').forEach(clearImp);
+    doc.querySelectorAll("[data-mw-ring]").forEach(function (el) {
+      clearImp(el);
+      el.removeAttribute("data-mw-ring");
+    });
+    doc.querySelectorAll("[style]").forEach(function (el) {
+      if (!el.style) return;
+      if (el.style.getPropertyPriority("color") === "important"
+          || el.style.getPropertyPriority("background-color") === "important"
+          || el.style.getPropertyPriority("-webkit-text-fill-color") === "important"
+          || el.style.getPropertyPriority("border-top-color") === "important"
+          || el.style.getPropertyPriority("border-left-color") === "important") {
+        clearImp(el);
+      }
+    });
   }
   function paint() {
-    if (painting || !doc.body) return;
+    if (!doc.body) return;
+    if (painting) { root.__mwPaintAgain = true; return; }
     var mark = doc.getElementById("mw-paint");
     var look = mark ? (mark.getAttribute("data-look") || "") : "";
+    root.__mwLook = look;
     var fortune = look === "Fortune";
     var money = fortune || look === "Private Bank";
     painting = true;
     try {
+      if (!money) clearSliderFills();
       if (money) { try { paintSliderFills(look); } catch (e) {} }
       if (!fortune) clearFortuneChrome();
       if (fortune) {
@@ -14948,6 +15058,10 @@ _embed_html(
       try { clearMenuInline(); } catch (e) {}
     } finally {
       painting = false;
+      if (root.__mwPaintAgain) {
+        root.__mwPaintAgain = false;
+        paint();
+      }
     }
   }
   root.__mwPaint = paint;
@@ -14973,7 +15087,7 @@ _embed_html(
     });
     root.__mwTrackObs.observe(doc.documentElement, {
       subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-selected", "aria-checked", "aria-pressed", "aria-selected"]
+      attributeFilter: ["data-selected", "aria-checked", "aria-pressed", "aria-selected", "data-look"]
     });
   }
   root.__mwSliderTick = tickSliders;
