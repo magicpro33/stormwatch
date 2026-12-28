@@ -9477,15 +9477,24 @@ def _render_clean_setup_help():
 def _render_scan_hub_help():
     _hub_title("❓ Help", "#F4F8FF")
     st.caption("A short map of Scan Hub: what each scanner is for, what a "
-               "macro lens does, what Clean Setup paints on a chart, and "
-               "what the catalyst icons mean.")
+               "macro lens does, what Clean Setup paints on a chart, "
+               "what the catalyst icons mean, and a guide to stock-market lingo.")
     if st.session_state.get("hub_help_sec") == "Catalysts":
         st.session_state["hub_help_sec"] = "Catalysts and Filters"
     sec = st.radio(
         "Jump to",
         ["Scanners", "Clean Setup", "Apex Flow", "POC Future", "Lenses",
-         "Catalysts and Filters", "ShakeOut"],
+         "Catalysts and Filters", "ShakeOut", "Lingo"],
         horizontal=True, key="hub_help_sec")
+
+    if sec == "Lingo":
+        _hub_sec("Lingo", "#7FD4FF", "stock-market words, slang, and shorthand")
+        try:
+            _load_local_mod("lingo").render_lingo(_look_name())
+        except Exception as _lge:
+            log_exc("lingo", _lge)
+            st.error(f"Lingo failed to load: {_lge}")
+        return
 
     if sec == "Clean Setup":
         _render_clean_setup_help()
