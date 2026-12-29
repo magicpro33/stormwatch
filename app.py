@@ -2608,14 +2608,18 @@ def _tk_earnings(tk: str, ver: str = "v4"):
 
 
 @st.cache_data(ttl=1800, max_entries=4, show_spinner=False)
-def _wl_earn_map(tks: tuple, ver: str = "v1"):
+def _wl_earn_map(tks: tuple, ver: str = "v2"):
+    """Dump and disk dates only. A watchlist must not wait on Yahoo per name."""
     fn = getattr(ce, "watchlist_earnings_dates", None)
     if fn is None:
-        raw = ce.upcoming_earnings(list(tks)) if tks else {}
+        raw = ce.scan_earnings_dates(list(tks)) if tks and hasattr(ce, "scan_earnings_dates") else {}
         return {str(k).strip().upper():
                 (v.isoformat() if hasattr(v, "isoformat") else str(v))
                 for k, v in (raw or {}).items()}
-    return fn(list(tks)) or {}
+    try:
+        return fn(list(tks), live=False) or {}
+    except TypeError:
+        return fn(list(tks)) or {}
 
 
 @st.cache_data(ttl=1800, max_entries=6, show_spinner=False)
@@ -8450,10 +8454,16 @@ def _scan_col_cfgs(extra=None):
     cfg.update(_cat_col_cfgs())
     helpmap = dict(getattr(ce, "SCAN_COL_HELP", {}) or {})
     helpmap.update(getattr(ce, "HEALTH_SETUP_HELP", {}) or {})
+    # Dump closes are float32. Without a format the grid prints the raw
+    # binary value (27.059999465942383) instead of a cent price.
+    _price_cols = {"Price", "Live", "Close", "Last"}
     for name, tip in helpmap.items():
         if name in cfg or not tip:
             continue
-        cfg[name] = st.column_config.Column(help=tip)
+        if name in _price_cols:
+            cfg[name] = st.column_config.NumberColumn(help=tip, format="$%.2f")
+        else:
+            cfg[name] = st.column_config.Column(help=tip)
     if extra:
         cfg.update(extra)
     return cfg
@@ -10257,7 +10267,7 @@ def _stock_lookup_watchlist(closes, asof):
         wdf["added"] = wdf["added"].map(lambda v: _fmt_added(v, tz_name=_tz))
         _earn_iso = {}
         try:
-            _earn_iso = _wl_earn_map(_tks, "v1") or {}
+            _earn_iso = _wl_earn_map(_tks, "v2") or {}
         except Exception as _ee:
             log_exc("watchlist_earnings", _ee)
             _earn_iso = {}
@@ -11073,7 +11083,7 @@ with st.container(border=True, key="mw_page"):
                                else "—") for t in _btks]
             _earn_iso = {}
             try:
-                _earn_iso = _wl_earn_map(tuple(_btks), "v1") or {}
+                _earn_iso = _wl_earn_map(tuple(_btks), "v2") or {}
             except Exception as _ee:
                 log_exc("bull_list_earnings", _ee)
                 _earn_iso = {}

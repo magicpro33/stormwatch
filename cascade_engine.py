@@ -1697,13 +1697,64 @@ def _github_get_dump() -> bytes:
     return r.content
 
 
+def _dump_payload_asof(content: bytes) -> str:
+    """Majority last session date inside a dump gz, or '' if unreadable."""
+    import gzip as _gz
+    import collections
+    try:
+        data = json.loads(_gz.decompress(content).decode())
+    except Exception as e:
+        _log_exc("dump_payload_asof", e)
+        return ""
+    counts = collections.Counter()
+    if isinstance(data, list):
+        for row in data:
+            dates = ((row or {}).get("_hist") or {}).get("dates") or []
+            if dates:
+                counts[str(dates[-1])[:10]] += 1
+    if not counts:
+        return ""
+    # The date held by the most names. A later date wins a tie so a newly
+    # published session is not hidden behind a handful of older prints.
+    return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+
 def _dump_gz_bytes() -> bytes:
-    """Local stock-folder scan if present, else GitHub."""
-    sib = _sibling_stock_dump()
+    """Newest nightly dump: the local stock scan or GitHub, whichever ends later.
+
+    A sibling `stock/data/stock_data.json.gz` used to win whenever the file
+    existed. A scan that had not been re-run then pinned every refresh to an
+    older session even after GitHub already had the next close.
+    """
+    sib = b""
+    path = _sibling_stock_dump()
+    if path:
+        try:
+            with open(path, "rb") as f:
+                sib = f.read()
+        except OSError as e:
+            _log_exc("dump.sibling.read", e)
+            sib = b""
+    remote_len = _dump_remote_size()
+    if sib and remote_len > 0 and len(sib) == remote_len:
+        return sib
+    remote = b""
+    try:
+        remote = _github_get_dump()
+    except Exception as e:
+        _log_exc("dump.github", e)
+        remote = b""
+    if sib and remote:
+        if sib == remote:
+            return sib
+        if _dump_payload_asof(remote) > _dump_payload_asof(sib):
+            return remote
+        return sib
+    if remote:
+        return remote
     if sib:
-        with open(sib, "rb") as f:
-            return f.read()
-    return _github_get_dump()
+        return sib
+    raise RuntimeError("nightly dump unavailable")
 
 
 def dump_last_session():
@@ -6196,9 +6247,12 @@ def _earn_cal_save(dates: dict, saved: date, through: date) -> None:
         _log_exc("earn_cal_save", e)
 
 
-def _nasdaq_calendar_day(day: date) -> list:
-    data = _nasdaq_api(f"/api/calendar/earnings?date={day.isoformat()}", timeout=8)
-    rows = (data or {}).get("rows") if isinstance(data, dict) else None
+def _nasdaq_calendar_day(day: date):
+    """Rows for one calendar day, or None when Nasdaq does not answer."""
+    data = _nasdaq_api(f"/api/calendar/earnings?date={day.isoformat()}", timeout=4)
+    if not isinstance(data, dict):
+        return None
+    rows = data.get("rows")
     return rows if isinstance(rows, list) else []
 
 
@@ -6218,25 +6272,41 @@ def _refresh_nasdaq_earn_calendar(days: int = _EARN_CAL_DAYS) -> dict:
 
     def _one(day):
         hits = []
+        rows = None
         try:
-            for row in _nasdaq_calendar_day(day):
+            rows = _nasdaq_calendar_day(day)
+            for row in rows or []:
                 tk = str((row or {}).get("symbol") or "").strip().upper()
                 if tk:
                     hits.append(tk)
         except Exception as e:
             _log_exc(f"nasdaq_cal.{day}", e)
-        return day, hits
+            rows = None
+        return day, hits, rows is not None
 
     try:
         from concurrent.futures import ThreadPoolExecutor, as_completed
         # Nasdaq drops parallel bursts; two workers stay under the radar.
+        # A run of failed days means the calendar is down — stop instead of
+        # waiting out every remaining weekday.
         with ThreadPoolExecutor(max_workers=2) as pool:
             futs = [pool.submit(_one, day) for day in fetch]
+            misses = 0
             for fut in as_completed(futs):
                 try:
-                    day, hits = fut.result()
+                    day, hits, ok = fut.result()
                 except Exception:
+                    ok = False
+                    hits = []
+                    day = None
+                if not ok:
+                    misses += 1
+                    if misses >= 4:
+                        for pending in futs:
+                            pending.cancel()
+                        break
                     continue
+                misses = 0
                 for tk in hits:
                     prev = out.get(tk)
                     if prev is None or day < prev:
@@ -9168,40 +9238,58 @@ def _dump_records_cache() -> dict:
     mt = os.path.getmtime(path)
     if _RECORDS_CACHE.get("mt") == mt:
         return _RECORDS_CACHE["by_ticker"]
-    try:
+    def _rows():
+        # Stream one record at a time. json.load keeps the full ~150MB
+        # history payload alive beside the slim ticker map.
+        try:
+            import ijson
+        except ImportError:
+            ijson = None
+        if ijson is not None:
+            try:
+                with _gz.open(path, "rb") as f:
+                    for row in ijson.items(f, "item", use_float=True):
+                        yield row
+                return
+            except Exception as e:
+                _log_exc("_dump_records_cache.ijson", e)
         with _gz.open(path, "rt", encoding="utf-8") as f:
-            rows = json.load(f)
+            for row in json.load(f):
+                yield row
+
+    by = {}
+    try:
+        for r in _rows():
+            if not isinstance(r, dict):
+                continue
+            tk = str(r.get("Ticker", "")).upper()
+            if not tk:
+                continue
+            rec = {k: v for k, v in r.items() if k != "_hist"}
+            an = rec.get("_analyzer")
+            if isinstance(an, dict):
+                rec["_analyzer"] = {
+                    k: (v[:4000] if isinstance(v, str) and len(v) > 4000 else v)
+                    for k, v in an.items()
+                    if not isinstance(v, dict)
+                    and (not isinstance(v, list)
+                         or k == "eps_history"
+                         or k in _DUMP_EARN_KEYS
+                         or "earningsdate" in str(k).lower().replace("_", ""))
+                }
+            by[tk] = rec
+            # BRK.B in the dump must also resolve as BRK-B (and the reverse).
+            if "." in tk and "=" not in tk:
+                left, _, right = tk.partition(".")
+                if len(right) == 1 and right.isalpha():
+                    by.setdefault(f"{left}-{right}", rec)
+            elif tk.count("-") == 1:
+                left, _, right = tk.partition("-")
+                if len(right) == 1 and right.isalpha():
+                    by.setdefault(f"{left}.{right}", rec)
     except Exception as e:
         _log_exc("_dump_records_cache", e)
         return {}
-    by = {}
-    for r in rows:
-        tk = str(r.get("Ticker", "")).upper()
-        if not tk:
-            continue
-        rec = {k: v for k, v in r.items() if k != "_hist"}
-        an = rec.get("_analyzer")
-        if isinstance(an, dict):
-            rec["_analyzer"] = {
-                k: (v[:4000] if isinstance(v, str) and len(v) > 4000 else v)
-                for k, v in an.items()
-                if not isinstance(v, dict)
-                and (not isinstance(v, list)
-                     or k == "eps_history"
-                     or k in _DUMP_EARN_KEYS
-                     or "earningsdate" in str(k).lower().replace("_", ""))
-            }
-        by[tk] = rec
-        # BRK.B in the dump must also resolve as BRK-B (and the reverse).
-        if "." in tk and "=" not in tk:
-            left, _, right = tk.partition(".")
-            if len(right) == 1 and right.isalpha():
-                by.setdefault(f"{left}-{right}", rec)
-        elif tk.count("-") == 1:
-            left, _, right = tk.partition("-")
-            if len(right) == 1 and right.isalpha():
-                by.setdefault(f"{left}.{right}", rec)
-    del rows
     import gc as _gc
     _gc.collect()
     _RECORDS_CACHE.clear()

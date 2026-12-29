@@ -32,7 +32,7 @@ downstream nodes each wave historically reaches — with lag and hit rate.
    - `app.py`, `cascade_engine.py`, `apex_flow.py`, `poc_future.py`
    - `hybrid_screener.py`, `ignition_scanner.py`, `value_scan.py`
    - `storm_watch_tab.py`, `storm_watch_engine.py`, `crypto_copycat.py`
-   - `charts_tab.py`, `dividend_calendar.py`, `elections_scan.py`
+   - `charts_tab.py`, `dividend_calendar.py`, `elections_scan.py`, `lingo.py`
    - `mw_paths.py`, `mw_log.py`, `mw_secrets.py`, `mw_yf.py`, `mw_fortune_table.py`
    - `macro_simulator.html`, `assets/aiupscale_logo.png`
    - `data/dump_panel_v5.npz`, `data/dump_panel_v5.npz.sha256`
