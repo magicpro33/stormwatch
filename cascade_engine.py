@@ -4634,10 +4634,12 @@ def _ib_trades_openinsider(days: int, min_value: float) -> list:
 def _ib_trades_finviz(days: int, min_value: float) -> list:
     cutoff = date.today() - timedelta(days=max(1, int(days or 30)))
     rows = []
+    seen_page = None
     for start in (1, 101, 201, 301):
         url = f"https://finviz.com/insidertrading.ashx?tc=1&r={start}"
         tables = _ib_html_tables(url)
         found = False
+        page_sig = None
         for tbl in tables:
             c_tk = _ib_col(tbl, "ticker")
             c_type = _ib_col(tbl, "transaction")
@@ -4649,7 +4651,14 @@ def _ib_trades_finviz(days: int, min_value: float) -> list:
             if not c_tk:
                 continue
             found = True
-            for d in tbl.to_dict("records"):
+            recs = tbl.to_dict("records")
+            if recs and page_sig is None:
+                page_sig = (
+                    str(recs[0].get(c_tk) or ""),
+                    str(recs[0].get(c_who) or "") if c_who else "",
+                    str(recs[-1].get(c_tk) or ""),
+                )
+            for d in recs:
                 if c_type and not _ib_is_buy(d.get(c_type)):
                     continue
                 tk = _ib_norm_ticker(d.get(c_tk))
@@ -4670,8 +4679,145 @@ def _ib_trades_finviz(days: int, min_value: float) -> list:
                     value=abs(val) if np.isfinite(val) else float("nan"),
                     filed=filed, source="Form 4",
                 ))
+        if page_sig and page_sig == seen_page:
+            break
+        if page_sig:
+            seen_page = page_sig
         if not found:
             break
+    return rows
+
+
+_IB_SEC_CACHE = {}
+_IB_SEC_HEADERS = {
+    "User-Agent": "Stormwatch research bot",
+    "Accept": "application/zip, application/octet-stream, */*",
+}
+
+
+def _ib_sec_quarters(days: int) -> list:
+    cutoff = date.today() - timedelta(days=max(1, int(days or 365)))
+    today = date.today()
+    out = []
+    y, q = cutoff.year, (cutoff.month - 1) // 3 + 1
+    while (y, q) <= (today.year, (today.month - 1) // 3 + 1):
+        out.append((y, q))
+        q += 1
+        if q > 4:
+            q = 1
+            y += 1
+    return out
+
+
+def _ib_sec_zip(year: int, quarter: int):
+    import time as _time
+    key = f"{int(year)}q{int(quarter)}"
+    hit = _IB_SEC_CACHE.get(key)
+    now = _time.time()
+    if hit and now - hit[0] < 21600:
+        return hit[1]
+    urls = (
+        "https://www.sec.gov/files/datastandardsinnovation/data/"
+        f"insider-transactions-data-sets/{key}_form345.zip",
+        "https://www.sec.gov/files/structureddata/data/"
+        f"insider-transactions-data-sets/{key}_form345.zip",
+    )
+    raw = None
+    for url in urls:
+        try:
+            r = requests.get(url, timeout=40, headers=_IB_SEC_HEADERS)
+            if r.status_code == 200 and r.content[:2] == b"PK":
+                raw = r.content
+                break
+        except Exception as e:
+            _log_exc(f"insider_win.sec.{key}", e)
+    if raw:
+        _IB_SEC_CACHE[key] = (now, raw)
+    return raw
+
+
+def _ib_sec_table(zf, name: str):
+    import csv
+    with zf.open(name) as fh:
+        text = io.TextIOWrapper(fh, encoding="utf-8", errors="replace")
+        return list(csv.DictReader(text, delimiter="\t"))
+
+
+def _ib_trades_sec(days: int, min_value: float) -> list:
+    """Open-market Form 4 purchases from the SEC quarterly insider files."""
+    cutoff = date.today() - timedelta(days=max(1, int(days or 365)))
+    try:
+        floor = float(min_value or 0)
+    except (TypeError, ValueError):
+        floor = 0.0
+    rows = []
+    for year, quarter in _ib_sec_quarters(days):
+        raw = _ib_sec_zip(year, quarter)
+        if not raw:
+            continue
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(raw))
+            names = set(zf.namelist())
+            if not {"SUBMISSION.tsv", "REPORTINGOWNER.tsv",
+                    "NONDERIV_TRANS.tsv"} <= names:
+                continue
+            owners = {}
+            for rec in _ib_sec_table(zf, "REPORTINGOWNER.tsv"):
+                acc = str(rec.get("ACCESSION_NUMBER") or "").strip()
+                if not acc or acc in owners:
+                    continue
+                name = str(rec.get("RPTOWNERNAME") or "").strip()
+                title = (str(rec.get("RPTOWNER_TITLE") or "").strip()
+                         or str(rec.get("RPTOWNER_RELATIONSHIP") or "").strip())
+                if name:
+                    owners[acc] = (name, title)
+            filings = {}
+            for rec in _ib_sec_table(zf, "SUBMISSION.tsv"):
+                doc = str(rec.get("DOCUMENT_TYPE") or "").strip().upper()
+                if doc not in ("4", "4/A"):
+                    continue
+                acc = str(rec.get("ACCESSION_NUMBER") or "").strip()
+                tk = _ib_norm_ticker(rec.get("ISSUERTRADINGSYMBOL"))
+                if not acc or not tk:
+                    continue
+                filings[acc] = (
+                    tk,
+                    str(rec.get("ISSUERNAME") or "").strip(),
+                    _ib_parse_date(rec.get("FILING_DATE")),
+                )
+            for rec in _ib_sec_table(zf, "NONDERIV_TRANS.tsv"):
+                if str(rec.get("TRANS_CODE") or "").strip().upper() != "P":
+                    continue
+                if str(rec.get("TRANS_ACQUIRED_DISP_CD") or "").strip().upper() != "A":
+                    continue
+                acc = str(rec.get("ACCESSION_NUMBER") or "").strip()
+                filing = filings.get(acc)
+                owner = owners.get(acc)
+                if not filing or not owner:
+                    continue
+                trade_dt = _ib_parse_date(rec.get("TRANS_DATE"))
+                filed = filing[2] or trade_dt
+                when = trade_dt or filed
+                if when and when < cutoff:
+                    continue
+                try:
+                    shares = float(rec.get("TRANS_SHARES") or "nan")
+                    px = float(rec.get("TRANS_PRICEPERSHARE") or "nan")
+                except (TypeError, ValueError):
+                    continue
+                if not (np.isfinite(shares) and np.isfinite(px) and shares > 0 and px > 0):
+                    continue
+                val = abs(shares * px)
+                if np.isfinite(floor) and floor > 0 and val < floor:
+                    continue
+                rows.append(dict(
+                    ticker=filing[0], name=filing[1],
+                    buyer=owner[0], title=owner[1],
+                    value=val, filed=filed, trade_date=trade_dt,
+                    source="Form 4",
+                ))
+        except Exception as e:
+            _log_exc(f"insider_win.sec_parse.{year}q{quarter}", e)
     return rows
 
 
@@ -5023,8 +5169,9 @@ def insider_win_board(horizon: int = 60, who: str = "all",
     A scored buy is a win when the dump close `horizon` sessions after the
     trade is higher than the close on the trade date (filing date if the
     trade date is missing). Buys that are not that old yet stay Open and
-    do not change the rate. Company Form 4 history is the last year the
-    public screens publish. Congress history is the STOCK Act file.
+    do not change the rate. Company Form 4 history is the last year of SEC
+    insider files, plus the latest public screen for the open quarter.
+    Congress history is the STOCK Act file.
     """
     cols = ["Trader", "Role", "Buys", "Wins", "Losses", "Win %", "Avg %",
             "Best %", "Bought $", "Est. profit $", "Open", "Ticker"]
@@ -5042,7 +5189,7 @@ def insider_win_board(horizon: int = 60, who: str = "all",
     kind = str(who or "all").strip().lower()
     trades = []
     if kind in ("all", "everyone", "form4", "company", "insiders"):
-        for loader in (_ib_trades_openinsider, _ib_trades_finviz):
+        for loader in (_ib_trades_sec, _ib_trades_openinsider, _ib_trades_finviz):
             try:
                 trades.extend(loader(365, floor) or [])
             except Exception as e:
@@ -5069,7 +5216,7 @@ def insider_win_board(horizon: int = 60, who: str = "all",
     by_tk = {}
     for tr in trades:
         buyer = str(tr.get("buyer") or "").strip()
-        tk = str(tr.get("ticker") or "").strip().upper()
+        tk = _ib_repair_ticker(tr.get("ticker"), set(ix))
         when = tr.get("trade_date") or tr.get("filed")
         if not buyer or not tk or when is None or tk not in ix:
             continue

@@ -41,10 +41,14 @@ def _quiet_yf(fn, args, kwargs):
         return fn(*args, **kwargs)
 
 
-def yf_call(fn, *args, **kwargs):
-    """Run a yfinance-touching callable on the dedicated I/O thread."""
+def yf_call(fn, *args, force=False, **kwargs):
+    """Run a yfinance-touching callable on the dedicated I/O thread.
+
+    `force=True` is for a single user lookup that would otherwise show a
+    blank panel. Scan loops still honor the cooldown.
+    """
     global _YF_BLOCK_UNTIL
-    if cooling():
+    if cooling() and not force:
         raise RuntimeError("YFRateLimitError: cooling off")
     try:
         return _YF_EXECUTOR.submit(_quiet_yf, fn, args, kwargs).result()

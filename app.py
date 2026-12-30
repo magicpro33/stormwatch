@@ -2970,9 +2970,34 @@ def _lk_nasdaq(path: str):
         return None
 
 
+_LK_NASDAQ_DOWN_UNTIL = 0.0
+
+
+def _lk_nasdaq_quick(path: str):
+    """Short Nasdaq read. After one timeout, skip further insider calls."""
+    global _LK_NASDAQ_DOWN_UNTIL
+    import time as _time
+    if _time.time() < _LK_NASDAQ_DOWN_UNTIL:
+        return None
+    fn = getattr(ce, "_nasdaq_api", None)
+    if not callable(fn):
+        return None
+    try:
+        data = fn(path, timeout=4)
+    except TypeError:
+        data = _lk_nasdaq(path)
+    except Exception as e:
+        log_exc(f"lookup_nasdaq.{path}", e)
+        data = None
+    if data is None:
+        _LK_NASDAQ_DOWN_UNTIL = _time.time() + 900
+    return data
+
+
 @st.cache_data(ttl=1800, max_entries=16, show_spinner="Loading insider trades…")
-def _lk_insiders(tk: str, ver: str = "v3") -> dict:
-    """Holders + Form 4: dump, Nasdaq, then Yahoo if it is not cooling."""
+def _lk_insiders(tk: str, ver: str = "v4") -> dict:
+    """Holders + Form 4. Yahoo first — Nasdaq often times out, and a Yahoo
+    cooldown used to skip the only source that still had the filings."""
     blank = dict(insider_pct=None, inst_pct=None, purch_shares=None,
                  sale_shares=None, purch_n=None, sale_n=None, net_shares=None,
                  net_90d=None, buys_90d=0, sells_90d=0, trades=[], roster=[],
@@ -3072,85 +3097,23 @@ def _lk_insiders(tk: str, ver: str = "v3") -> dict:
         dump = {}
     out["insider_pct"] = _lk_pct_held(dump.get("heldPercentInsiders"))
     out["inst_pct"] = _lk_pct_held(dump.get("heldPercentInstitutions"))
+    nasdaq_inst_keys = set()
 
-    n_ins = _lk_nasdaq(
-        f"/api/company/{tk}/insider-trades?limit=100&offset=0"
-        "&type=ALL&sortColumn=lastDate&sortOrder=DESC") or {}
-    for rec in ((n_ins.get("transactionTable") or {}).get("table") or {}).get("rows") or []:
-        if not isinstance(rec, dict):
-            continue
-        dt = _as_ts(rec.get("lastDate"))
-        trn = str(rec.get("transactionType") or "").strip()
-        act = _lk_insider_action(trn, trn)
-        sh = _lk_parse_num(rec.get("sharesTraded"))
-        px = _lk_parse_num(rec.get("lastPrice"))
-        val = (abs(sh) * px) if (sh is not None and px is not None) else None
-        name = str(rec.get("insider") or "").strip()
-        role = str(rec.get("relation") or "").strip()
-        _add_trade(dt, name, role, act, sh, val)
-        held = _lk_parse_num(rec.get("sharesHeld"))
-        _put_owner(name, role, held if held is not None else sh, dt, trn)
-    for rec in (n_ins.get("numberOfSharesTraded") or {}).get("rows") or []:
-        lab = str(rec.get("insiderTrade") or "").strip().lower()
-        n3 = _lk_parse_num(rec.get("months3"))
-        if "bought" in lab or "buy" in lab:
-            out["purch_shares"] = n3
-        elif "sold" in lab:
-            out["sale_shares"] = n3
-        elif "net" in lab:
-            out["net_shares"] = n3
-    for rec in (n_ins.get("numberOfTrades") or {}).get("rows") or []:
-        lab = str(rec.get("insiderTrade") or "").strip().lower()
-        n3 = _lk_parse_num(rec.get("months3"))
-        try:
-            n3 = int(n3) if n3 is not None else None
-        except Exception:
-            n3 = None
-        if "buy" in lab:
-            out["purch_n"] = n3
-        elif "sell" in lab:
-            out["sale_n"] = n3
-
-    n_inst = _lk_nasdaq(
-        f"/api/company/{tk}/institutional-holdings?limit=40&offset=0"
-        "&type=TOTAL&sortColumn=marketValue&sortOrder=DESC") or {}
-    own = n_inst.get("ownershipSummary") or {}
-    inst_pct = (own.get("SharesOutstandingPCT") or {}).get("value")
-    if out["inst_pct"] is None:
-        out["inst_pct"] = _lk_pct_held(_lk_parse_num(inst_pct))
-    inst_keys_before = set(owners)
-    for rec in ((n_inst.get("holdingsTransactions") or {}).get("table") or {}).get("rows") or []:
-        if not isinstance(rec, dict):
-            continue
-        sh = _lk_parse_num(rec.get("sharesHeld"))
-        if sh is None or sh <= 0:
-            continue
-        _put_owner(str(rec.get("ownerName") or "").strip(), "Institution",
-                   sh, _as_ts(rec.get("date")), "13F", how="sum")
-    nasdaq_inst_keys = set(owners) - inst_keys_before
-
-    yahoo_ok = True
-    try:
-        from mw_yf import cooling
-        yahoo_ok = not cooling()
-    except Exception:
-        yahoo_ok = True
     stock = None
-    if yahoo_ok:
-        os.environ.setdefault("YF_DISABLE_CURL_CFFI", "1")
-        try:
-            from mw_yf import yf_call
-            import yfinance as yf
-            stock = yf_call(lambda: yf.Ticker(tk))
-        except Exception:
-            stock = None
+    os.environ.setdefault("YF_DISABLE_CURL_CFFI", "1")
+    try:
+        from mw_yf import yf_call
+        import yfinance as yf
+        stock = yf_call(lambda: yf.Ticker(tk), force=True)
+    except Exception:
+        stock = None
 
     def _yf_attr(name):
         if stock is None:
             return None
         try:
             from mw_yf import yf_call
-            return yf_call(lambda n=name: getattr(stock, n, None))
+            return yf_call(lambda n=name: getattr(stock, n, None), force=True)
         except Exception:
             return None
 
@@ -3158,7 +3121,7 @@ def _lk_insiders(tk: str, ver: str = "v3") -> dict:
         info = {}
         try:
             from mw_yf import yf_call
-            info = yf_call(lambda: stock.info or {}) or {}
+            info = yf_call(lambda: stock.info or {}, force=True) or {}
         except Exception:
             info = {}
         if out["insider_pct"] is None:
@@ -3256,6 +3219,69 @@ def _lk_insiders(tk: str, ver: str = "v3") -> dict:
                            row.get(scol) if scol else None,
                            _as_ts(row.get(dcol) if dcol else None),
                            "13F", how="max")
+
+    # Nasdaq fills holes only. A dead host used to burn 24s before Yahoo ran.
+    if not trades:
+        n_ins = _lk_nasdaq_quick(
+            f"/api/company/{tk}/insider-trades?limit=100&offset=0"
+            "&type=ALL&sortColumn=lastDate&sortOrder=DESC") or {}
+        for rec in ((n_ins.get("transactionTable") or {}).get("table") or {}).get("rows") or []:
+            if not isinstance(rec, dict):
+                continue
+            dt = _as_ts(rec.get("lastDate"))
+            trn = str(rec.get("transactionType") or "").strip()
+            act = _lk_insider_action(trn, trn)
+            sh = _lk_parse_num(rec.get("sharesTraded"))
+            px = _lk_parse_num(rec.get("lastPrice"))
+            val = (abs(sh) * px) if (sh is not None and px is not None) else None
+            name = str(rec.get("insider") or "").strip()
+            role = str(rec.get("relation") or "").strip()
+            _add_trade(dt, name, role, act, sh, val)
+            held = _lk_parse_num(rec.get("sharesHeld"))
+            _put_owner(name, role, held if held is not None else sh, dt, trn)
+        for rec in (n_ins.get("numberOfSharesTraded") or {}).get("rows") or []:
+            lab = str(rec.get("insiderTrade") or "").strip().lower()
+            n3 = _lk_parse_num(rec.get("months3"))
+            if out["purch_shares"] is None and ("bought" in lab or "buy" in lab):
+                out["purch_shares"] = n3
+            elif out["sale_shares"] is None and "sold" in lab:
+                out["sale_shares"] = n3
+            elif out["net_shares"] is None and "net" in lab:
+                out["net_shares"] = n3
+        for rec in (n_ins.get("numberOfTrades") or {}).get("rows") or []:
+            lab = str(rec.get("insiderTrade") or "").strip().lower()
+            n3 = _lk_parse_num(rec.get("months3"))
+            try:
+                n3 = int(n3) if n3 is not None else None
+            except Exception:
+                n3 = None
+            if out["purch_n"] is None and "buy" in lab:
+                out["purch_n"] = n3
+            elif out["sale_n"] is None and "sell" in lab:
+                out["sale_n"] = n3
+
+    if out["inst_pct"] is None or len(owners) < 5:
+        n_inst = _lk_nasdaq_quick(
+            f"/api/company/{tk}/institutional-holdings?limit=40&offset=0"
+            "&type=TOTAL&sortColumn=marketValue&sortOrder=DESC") or {}
+        own = n_inst.get("ownershipSummary") or {}
+        inst_pct = (own.get("SharesOutstandingPCT") or {}).get("value")
+        if out["inst_pct"] is None:
+            out["inst_pct"] = _lk_pct_held(_lk_parse_num(inst_pct))
+        inst_keys_before = set(owners)
+        for rec in ((n_inst.get("holdingsTransactions") or {}).get("table") or {}).get("rows") or []:
+            if not isinstance(rec, dict):
+                continue
+            sh = _lk_parse_num(rec.get("sharesHeld"))
+            if sh is None or sh <= 0:
+                continue
+            name = str(rec.get("ownerName") or "").strip()
+            key = _lk_owner_bucket(name, _lk_owner_flag(name))
+            if key in owners:
+                continue
+            _put_owner(name, "Institution",
+                       sh, _as_ts(rec.get("date")), "13F", how="max")
+        nasdaq_inst_keys = set(owners) - inst_keys_before
 
     net_90 = 0.0
     buys_90 = sells_90 = 0
@@ -3392,7 +3418,8 @@ def _insider_buy_scan(asof: str, days: int, min_value: float, top: int,
 
 
 @st.cache_data(ttl=21600, max_entries=8, show_spinner="Scoring insider buys against the nightly tape…")
-def _insider_win_board(asof: str, horizon: int, who: str, min_value: float):
+def _insider_win_board(asof: str, horizon: int, who: str, min_value: float,
+                       ver: str = "v3"):
     return ce.insider_win_board(horizon=int(horizon), who=str(who),
                                 min_value=float(min_value))
 
@@ -5023,7 +5050,7 @@ def render_ignition_analyzer(tk: str, closes: pd.DataFrame,
 
     pack = {}
     try:
-        pack = _lk_insiders(str(tk).strip().upper(), "v3") or {}
+        pack = _lk_insiders(str(tk).strip().upper(), "v4") or {}
     except Exception as _ie:
         log_exc("lookup_insiders", _ie)
         pack = {}
@@ -5078,6 +5105,9 @@ def render_ignition_analyzer(tk: str, closes: pd.DataFrame,
             f"style='font-family:monospace;color:{net_col};font-weight:700'>"
             f"{_usd_txt(net90)} {net_lbl}</span>"))
         mtable(rows)
+        if (ins_p is None and inst_p is None
+                and not pack.get("owners") and not pack.get("trades")):
+            st.caption("Insider filings did not load for this name. Look the ticker up again.")
         owners = list(pack.get("owners") or [])
         _own_lbl = f"Top 10 owners · {len(owners)}" if owners else "Top 10 owners"
         with st.expander(_own_lbl, expanded=False):
@@ -11727,7 +11757,8 @@ with st.container(border=True, key="mw_page"):
             else:
                 try:
                     _iw_raw = _insider_win_board(
-                        _dump_asof_key(), int(_iw_h), _iw_who_key, float(_iw_floor))
+                        _dump_asof_key(), int(_iw_h), _iw_who_key, float(_iw_floor),
+                        "v3")
                 except Exception as _we:
                     _iw_raw = pd.DataFrame()
                     st.error(f"Insider scorecard failed: {_we}")
